@@ -58,8 +58,8 @@ export function SettingsTab({ board, run }: { board: Board; run: (p: Promise<Boa
       <section className="panel">
         <h3>Sync log</h3>
         <p style={{ margin: '-6px 0 12px', color: 'var(--ink-3)', fontSize: 14 }}>
-          Every minute the app reads NKERP (arrivals, departures, Karbala transfers, Atraf schedules and zaereen lists), checks live flight times,
-          and updates the Sheet. Changes typed into the Sheet's pale yellow columns come back here.
+          Every minute the app reads NKERP (arrivals, departures, Karbala transfers and zaereen lists) and NJF - 26 in MEMS - DB (Atraf dates,
+          times and pax), checks live flight times, and updates the Sheet. Changes typed into the Sheet's pale yellow columns come back here.
         </p>
         <div className="log">
           {board.log.map((e, i) => (

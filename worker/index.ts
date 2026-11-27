@@ -13,6 +13,7 @@ import {
 import { checkFlight } from './flights.ts';
 import { Sheets } from './google.ts';
 import { atrafFromDetail, legsFromList, Nkerp, type ListName } from './nkerp.ts';
+import { NJF_RANGES, parseNjf, type TourRef } from './njf.ts';
 import { EMPTY_SHEET, ensureLayout, readBack, writeAll, type SheetMemory } from './sheet.ts';
 // @ts-expect-error: a Text module (wrangler rule), the built web app
 import APP from '../dist/app.html';
@@ -23,9 +24,11 @@ interface Env {
   NKERP_PASSWORD: string;
   GOOGLE_SERVICE_ACCOUNT_JSON: string;
   SHEET_ID: string;
+  NJF_SHEET_ID: string;
 }
 
 interface ListCache { legs: Leg[]; at: number }
+interface NjfCache { legs: Leg[]; dates: string[]; problems: string[]; at: number }
 interface TourRecord extends TourInfo {
   atraf: Leg[];
   najafFrom?: string;
@@ -53,6 +56,7 @@ export class Transport extends DurableObject<Env> {
   private cache = new Map<string, unknown>();
   private nkerp: Nkerp;
   private sheets: Sheets | null = null;
+  private njfSheets: Sheets | null = null;
   private running: Promise<unknown> | null = null;
   private sheetLock: Promise<unknown> = Promise.resolve();
 
@@ -115,7 +119,11 @@ export class Transport extends DurableObject<Env> {
       const date = k.split('/')[0];
       if (date >= from && date <= to) legs.push(...v.legs);
     }
-    for (const tour of Object.values(tours)) for (const l of tour.atraf) if (l.date >= from && l.date <= to) legs.push(l);
+    // Atraf: NJF - 26 for every date it has a block for (live dates, clocks and pax); NKERP only beyond it
+    const njf = this.get<NjfCache | null>('njf', null);
+    const njfDates = new Set(njf?.dates ?? []);
+    for (const l of njf?.legs ?? []) if (l.date >= from && l.date <= to) legs.push(l);
+    for (const tour of Object.values(tours)) for (const l of tour.atraf) if (l.date >= from && l.date <= to && !njfDates.has(l.date)) legs.push(l);
     legs.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.kind.localeCompare(b.kind) || a.short.localeCompare(b.short));
     const edits = this.edits();
     const derived = plan({ legs, tours, edits, settings: s });
@@ -160,6 +168,8 @@ export class Transport extends DurableObject<Env> {
     const problems: string[] = [];
     try { await this.pullNkerp(force); status.nkerpOk = Date.now(); }
     catch (e) { problems.push(`NKERP: ${(e as Error).message}`); }
+    try { await this.pullNjf(); status.njfOk = Date.now(); }
+    catch (e) { problems.push(`NJF - 26: ${(e as Error).message}`); }
     try { await this.pullFlights(force); status.flightsOk = Date.now(); }
     catch (e) { problems.push(`Flights: ${(e as Error).message}`); }
     this.recordVajba();
@@ -227,6 +237,7 @@ export class Transport extends DurableObject<Env> {
 
     // tour details (Atraf schedule, Najaf stay) for tours that may be in Najaf in the window
     const end = addDays(t, s.daysAhead);
+    const njfDates = new Set(this.get<NjfCache | null>('njf', null)?.dates ?? []);
     const want = Object.values(tours).filter((r) => {
       if (r.najafTo && r.najafTo.slice(0, 10) < addDays(t, -1)) return false;
       if (r.najafFrom && r.najafFrom.slice(0, 10) > end) return false;
@@ -246,7 +257,7 @@ export class Transport extends DurableObject<Env> {
         if (info.ref) { r.ref = info.ref; r.short = shortRef(info.ref); }
         const readBefore = Boolean(r.detailAt);
         r.detailAt = Date.now();
-        for (const l of r.atraf) if (l.date >= t && !firstSeen[l.key]) { firstSeen[l.key] = Date.now(); if (booted && readBefore) fresh.push(l); }
+        for (const l of r.atraf) if (l.date >= t && !firstSeen[l.key]) { firstSeen[l.key] = Date.now(); if (booted && readBefore && !njfDates.has(l.date)) fresh.push(l); }
       } catch (e) { r.detailAt = Date.now() - 15 * 60_000; throw e; }
     }).catch((e) => this.log('warn', `Tour details: ${(e as Error).message}`));
 
@@ -254,6 +265,7 @@ export class Transport extends DurableObject<Env> {
     const moving = new Set<number>();
     for (const [k, v] of Object.entries(lists)) if (k.split('/')[0] >= t && k.split('/')[0] <= end) v.legs.forEach((l) => moving.add(l.tourId));
     for (const r of Object.values(tours)) if (r.atraf.some((l) => l.date >= t && l.date <= end)) moving.add(r.tourId);
+    for (const l of this.get<NjfCache | null>('njf', null)?.legs ?? []) if (l.tourId > 0 && l.date >= t && l.date <= end) moving.add(l.tourId);
     const peopleDue = [...moving].map((id) => tours[String(id)]).filter((r) => r && (force || now - (r.peopleAt ?? 0) > 60 * 60_000))
       .sort((a, b) => (a.peopleAt ?? 0) - (b.peopleAt ?? 0)).slice(0, force ? 40 : 20);
     await pool(peopleDue, 4, async (r) => {
@@ -273,6 +285,45 @@ export class Transport extends DurableObject<Env> {
         this.log('info', `New in NKERP: tour ${short} ${ls[0].group}, ${ls.map((l) => `${l.kind === 'atraf1' ? 'Atraf 1' : l.kind === 'atraf2' ? 'Atraf 2' : l.kind} ${l.date.slice(5)} ${l.time} (${l.pax} pax)`).join(', ')}`);
       }
     }
+  }
+
+  /** NJF - 26 (MEMS - DB): Atraf 1 and Atraf 2 dates, clocks and pax, read in full every minute. */
+  private async pullNjf() {
+    if (!this.env.NJF_SHEET_ID || !this.env.GOOGLE_SERVICE_ACCOUNT_JSON) throw new Error('NJF - 26 workbook is not configured');
+    this.njfSheets ??= new Sheets(JSON.parse(this.env.GOOGLE_SERVICE_ACCOUNT_JSON), this.env.NJF_SHEET_ID);
+    const [colA, grid] = await this.njfSheets.read(NJF_RANGES);
+    const byShort = new Map<string, TourRef>();
+    for (const r of Object.values(this.get<Record<string, TourRecord>>('tours', {}))) {
+      if (!/\/2026\//.test(r.ref)) continue;
+      const prev = byShort.get(r.short);
+      if (!prev || r.lastSeenOn > (this.get<Record<string, TourRecord>>('tours', {})[String(prev.tourId)]?.lastSeenOn ?? '')) byShort.set(r.short, r);
+    }
+    const read = parseNjf(colA, grid, byShort);
+    if (!read.dates.length) throw new Error('no date blocks found; the tab layout may have changed');
+    const before = this.get<NjfCache | null>('njf', null);
+    const t = today();
+    if (before) {
+      // log what the ziyarat team changed today and tomorrow
+      const was = new Map(before.legs.map((l) => [l.key, l]));
+      const now = new Map(read.legs.map((l) => [l.key, l]));
+      const lines: string[] = [];
+      const name = (l: Leg) => `${l.kind === 'atraf1' ? 'Atraf 1' : 'Atraf 2'} ${l.date === t ? 'today' : 'tomorrow'}`;
+      for (const [k, l] of now) {
+        if (l.date !== t && l.date !== addDays(t, 1)) continue;
+        const o = was.get(k);
+        if (!o) lines.push(`${name(l)}: tour ${l.short} added (${l.pax} pax)`);
+        else if (o.pax !== l.pax) lines.push(`${name(l)}: tour ${l.short} ${o.pax} → ${l.pax} pax`);
+        else if (o.time !== l.time) lines.push(`${name(l)}: ${o.time} → ${l.time}`);
+      }
+      for (const [k, o] of was) if ((o.date === t || o.date === addDays(t, 1)) && !now.has(k)) lines.push(`${name(o)}: tour ${o.short} removed`);
+      for (const line of [...new Set(lines)].slice(0, 12)) this.log('info', `NJF - 26 ${line}`);
+    }
+    // a placement first seen on a later read is new; everything on the very first read is not
+    const seen = this.get<Record<string, number>>('firstSeen', {});
+    for (const l of read.legs) if (!seen[l.key]) seen[l.key] = before ? Date.now() : Date.now() - 13 * 3600_000;
+    this.put('firstSeen', seen);
+    if (read.problems.join() !== (before?.problems ?? []).join() && read.problems.length) this.log('warn', `NJF - 26: ${read.problems.slice(0, 5).join('; ')}`);
+    this.put('njf', { legs: read.legs, dates: read.dates, problems: read.problems, at: Date.now() } satisfies NjfCache);
   }
 
   private async pullFlights(force: boolean) {

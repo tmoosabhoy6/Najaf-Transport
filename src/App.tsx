@@ -141,7 +141,7 @@ export default function App() {
         {tab === 'settings' && <SettingsTab board={board} run={run} />}
 
         <footer className="foot">
-          <span>NKERP is read every minute; nothing is written back to NKERP.</span>
+          <span>NKERP and NJF - 26 are read every minute; nothing is written back to either.</span>
           <span>Flight times from the airline schedule via Flightradar24.</span>
           {board.sync.error && <span style={{ color: 'var(--alert)' }}>{board.sync.error}</span>}
         </footer>

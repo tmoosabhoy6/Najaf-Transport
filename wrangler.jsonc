@@ -11,6 +11,10 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Transport"] }],
   "triggers": { "crons": ["* * * * *"] },
   "limits": { "cpu_ms": 120000 },
-  "vars": { "SHEET_ID": "1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4" },
+  "vars": {
+    "SHEET_ID": "1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4",
+    // MEMS - DB (ziyarat team): NJF - 26 is the Atraf source, read only
+    "NJF_SHEET_ID": "1t3rIs813HACxxfFsbCua3uX5EiTcfo64Mn48cTdMnvE"
+  },
   "observability": { "enabled": true }
 }

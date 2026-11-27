@@ -9,16 +9,19 @@ vehicles, seats and vajba packets each one needs.
 ## What runs every minute
 
 1. **NKERP** (read only, same login as the Najaf accommodation app): Transport → Arrivals, Departures and
-   Sub-venue transfers for Najaf, today and tomorrow every minute and the next 10 days in rotation; each tour's
-   ziyarat schedule for its Atraf 1 (Hannanah, Kumail, Kufa) and Atraf 2 (Moulana Rushaid) outings; and each
+   Sub-venue transfers for Najaf, today and tomorrow every minute and the next 10 days in rotation, and each
    moving tour's zaereen list. A tour entered in NKERP shows up within a minute and is flagged as new.
-2. **Flights**: every arrival and departure flight is looked up on Flightradar24 (more often as it gets close).
+2. **Atraf from NJF - 26** (MEMS - DB workbook, read only, whole tab every minute): Atraf 1 (Hannanah, Kumail,
+   Kufa, columns L:O) and Atraf 2 (Moulana Rushaid, Q:T) with each date's clock and the pax as written there.
+   NKERP's saved Atraf routes are used only for dates NJF - 26 has no block for. Changes the ziyarat team makes
+   for today and tomorrow are listed in the sync log.
+3. **Flights**: every arrival and departure flight is looked up on Flightradar24 (more often as it gets close).
    When the airline time differs from NKERP, the board shows both and the "needs you" list flags it.
-3. **Planner** (`shared/plan.ts`): movements of the same kind, place and flight (or within 45 minutes) share
+4. **Planner** (`shared/plan.ts`): movements of the same kind, place and flight (or within 45 minutes) share
    vehicles. It picks the cheapest mix of buses, coasters and cars that seats everyone, keeping each group
    together where it can. Luggage trips seat fewer zaereen (bus 40 of 49, coaster 10 of 20); Atraf uses every
    seat. Private and not-going zaereen get no seat. Vajba = zaereen seated (+ staff, if set).
-4. **Sheet**: the tabs are rewritten from the plan. The pale yellow columns are inputs: what the team types
+5. **Sheet**: the tabs are rewritten from the plan. The pale yellow columns are inputs: what the team types
    there comes back into the app on the next sync, and edits in the app go to the Sheet.
 
 | Tab | Inputs (yellow) |
@@ -30,7 +33,7 @@ vehicles, seats and vajba packets each one needs.
 | Vajba stock | item, per packet, counted stock and date, received, days to keep; new rows become items |
 | Daily totals, Sync log | none |
 
-Nothing is ever written to NKERP.
+Nothing is ever written to NKERP or to MEMS - DB.
 
 ## Code
 

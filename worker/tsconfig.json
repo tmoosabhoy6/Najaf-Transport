@@ -5,5 +5,5 @@
     "allowImportingTsExtensions": true, "isolatedModules": true
   },
   "include": ["./*.ts", "../shared/*.ts"],
-  "exclude": ["../shared/*.test.ts"]
+  "exclude": ["./*.test.ts", "../shared/*.test.ts"]
 }
