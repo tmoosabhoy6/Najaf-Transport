@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { choiceOf } from '../shared/plan.ts';
-import { CHOICE_LABEL, KIND_LABEL, KINDS, type Choice, type Kind } from '../shared/types.ts';
+import { CHOICE_LABEL, KIND_LABEL, KINDS, type Choice, type Kind, type Leg } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
 import type { Derived, EditFn, Run } from './App.tsx';
 import { Icon, kindIcon } from './icons.tsx';
@@ -109,16 +109,17 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
 export function ZaereenTab({ board, openTour }: { board: Board; openTour: (tourId: number) => void }) {
   const [q, setQ] = useState('');
   const tours = useMemo(() => {
-    const kinds = new Map<number, Set<Kind>>();
-    for (const l of board.legs) if (l.date >= board.today) (kinds.get(l.tourId) ?? kinds.set(l.tourId, new Set()).get(l.tourId)!).add(l.kind);
-    return [...kinds.keys()].map((id) => board.tours[String(id)]).filter(Boolean)
+    const legs = new Map<number, Leg[]>();
+    for (const l of board.legs) if (l.date >= board.today) (legs.get(l.tourId) ?? legs.set(l.tourId, []).get(l.tourId)!).push(l);
+    return [...legs.keys()].map((id) => board.tours[String(id)]).filter(Boolean)
       .sort((a, b) => a.short.localeCompare(b.short, undefined, { numeric: true }))
-      .map((t) => ({ t, kinds: KINDS.filter((k) => kinds.get(t.tourId)!.has(k)) }));
+      .map((t) => ({ t, legs: legs.get(t.tourId)!.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) }));
   }, [board.legs, board.tours, board.today]);
   const needle = q.trim().toLowerCase();
   const shown = needle ? tours.filter(({ t }) => [t.short, t.group, t.office, t.leader].some((v) => v?.toLowerCase().includes(needle)) ||
     t.people?.some((p) => p.name.toLowerCase().includes(needle) || p.its.includes(needle))) : tours;
   const changed = (id: number) => (board.tours[String(id)]?.people ?? []).filter((p) => Object.values(board.edits.people[String(p.id)] ?? {}).some((c) => c && c !== 'general')).length;
+  const dayOf = (date: string) => { const p = dayParts(date, board.today); return p.name === p.weekday ? `${p.weekday} ${p.date.split(' ')[0]}` : p.name; };
   return (
     <>
       <div className="page-head">
@@ -134,23 +135,25 @@ export function ZaereenTab({ board, openTour }: { board: Board; openTour: (tourI
         </label>
       </div>
       {!shown.length && <div className="empty">{needle ? `Nothing matches “${q.trim()}”. Search by tour number, group, leader, a zair's name or ITS number.` : 'No tours are moving from today. They appear here as soon as NKERP has them.'}</div>}
-      <div className="tourlist">
-        {shown.map(({ t, kinds }) => {
-          const n = changed(t.tourId);
-          return (
-            <button key={t.tourId} className="tourcard" onClick={() => openTour(t.tourId)}>
-              <span className="id">{t.short}</span>
-              <b>{t.group}</b>
-              <small>{t.leader}</small>
-              <span className="meta">
-                <span>{t.people ? `${t.people.length} zaereen` : `${t.pax} pax, list not read yet`}</span>
-                {n > 0 && <span className="warn">{n} not in general</span>}
-                <span className="kinds">{kinds.map((k) => <span key={k} className={`k-${k}`} title={KIND_LABEL[k]}><Icon name={kindIcon(k)} size={15} /><span className="sr">{KIND_LABEL[k]}</span></span>)}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {shown.length > 0 && (
+        <div className="tourtable">
+          <div className="trow head" aria-hidden="true"><span>Tour</span><span>Group and leader</span><span>Zaereen</span><span>Moves</span></div>
+          {shown.map(({ t, legs }) => {
+            const n = changed(t.tourId);
+            return (
+              <button key={t.tourId} className="trow" onClick={() => openTour(t.tourId)}>
+                <span className="id">{t.short}</span>
+                <span className="who"><b>{t.group}</b><small>{t.leader}</small></span>
+                <span className="cnt">{t.people ? t.people.length : t.pax}{!t.people && <small>list not read yet</small>}{n > 0 && <small className="warn">{n} not in general</small>}</span>
+                <span className="moves">
+                  {legs.map((l) => <span key={l.key} className={`move k-${l.kind}`}><Icon name={kindIcon(l.kind)} size={15} /><span className="sr">{KIND_LABEL[l.kind]} </span>{dayOf(l.date)}</span>)}
+                </span>
+                <Icon name="chevron" size={16} className="go" />
+              </button>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

@@ -5,6 +5,7 @@ colors:
   sky: "#0c1233"
   sky-2: "#141c47"
   sky-day: "#22327a"
+  sky-glow: "#6b4a86"
   sky-ink: "#eef1fb"
   sky-ink-2: "#b9c1e0"
   gold: "#f2b632"
@@ -80,10 +81,6 @@ components:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.surface}"
     rounded: "{rounded.md}"
-  button-gold:
-    backgroundColor: "{colors.gold}"
-    textColor: "{colors.gold-deep}"
-    rounded: "{rounded.md}"
   chip:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink-2}"
@@ -91,6 +88,11 @@ components:
     height: "34px"
   cell:
     backgroundColor: "{colors.cell}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.md}"
+    height: "32px"
+  box:
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.md}"
     height: "32px"
@@ -111,8 +113,8 @@ The Najaf transport desk of Faiz-e-Husaini (the incharge, a musaid and one team 
 outside, in the sun and at 3 am) dispatches buses, coasters and cars for zaereen arriving, leaving, moving to and
 from Karbala, and going on Atraf. The page answers one question first: what moves today, in what, and when.
 
-The top of the page is the selected Najaf day drawn as a 24-hour sky: night, a dawn glow at the computed sunrise,
-daylight, dusk. Every pick-up sits on it at its time, in a lane per movement, and a gold line marks now. Under the
+The top of the page is the selected Najaf day drawn as a 24-hour sky: night, a rose seam at the computed sunrise,
+daylight, the same seam at sunset, night again. Every pick-up sits on it at its time, in a lane per movement, and a gold line marks now. Under the
 sky is a timetable the desk is run from: one row per pick-up, read at a glance, opened to change vehicles, seats,
 drivers and who travels. This is a working tool, so everything below the sky is quiet, aligned and familiar.
 
@@ -126,8 +128,8 @@ drivers and who travels. This is a working tool, so everything below the sky is 
 ## Colors
 
 ### Primary
-- **Night indigo** (`sky` #0c1233, `sky-2` #141c47, `sky-day` #22327a): the masthead, the ribbon and the phone tab bar, the same in both themes. `sky-day` shades the daylight hours of the ribbon.
-- **Dome gold** (`gold` #f2b632, text on it `gold-deep`; as text on the page `gold-ink` #7a5500 on `gold-soft`): the now-line, the "Now" rule in the timetable, drift badges (+35), changed-flight tags, today's bar in Vajba.
+- **Night indigo** (`sky` #0c1233, `sky-2` #141c47, `sky-day` #22327a, `sky-glow` #6b4a86): the masthead, the ribbon and the phone tab bar, the same in both themes. `sky-day` shades the daylight hours of the ribbon and `sky-glow` marks sunrise and sunset.
+- **Dome gold** (`gold` #f2b632, text on it `gold-deep`; as text on the page `gold-ink` #7a5500 on `gold-soft`): the now-line, the "Now" rule in the timetable, drift badges (+35), changed-flight tags and marks, flight changes in the sync log, today's bar in Vajba. Nothing else.
 
 ### Secondary
 The four movements, each a fill that carries white text and a lighter text tone in dark mode:
@@ -135,13 +137,13 @@ The four movements, each a fill that carries white text and a lighter text tone 
 
 ### Neutral
 - **Ink** #111936, #3f4866, #5f6885 (all at least 4.5:1 on the page); **ground** #f0f2f8; **surface** #ffffff; hairlines #e1e5ef; control borders #8690ad (3:1).
-- **Accent** #2b45c8 for focus rings, links and "New"; **danger** #b3261e for sync failures, cancelled flights and stock to order; **ok** #1c7a4c.
-- **Cell** #fffbe8 with a #a88a2c border: anything typed straight into a row (drivers, steppers, stock, settings tables).
+- **Accent** #2b45c8 for focus rings, quiet text buttons, "New", a pressed "Private" and the highlight on a row you jumped to; **danger** #b3261e for sync failures, cancelled flights and stock to order; **ok** #1c7a4c.
+- **Cell** #fffbe8 with a #a88a2c border: anything typed straight into a row and saved as you leave it (drivers, steppers, stock counts).
 
 ### Named Rules
 **The Gold Rule.** Gold is never decoration. If it is on screen, either it is now or an airline moved a flight.
 
-**The Yellow Cell Rule.** A pale yellow field is saved the moment you leave it and travels to the Sheet. Form fields that need a Save button stay white.
+**The Yellow Cell Rule.** A pale yellow field is saved the moment you leave it and travels to the Sheet. Anything that waits for a Save or Add button (the Cars form, Settings, a new stock item) is a white box.
 
 **The Colour Is A Kind Rule.** Turquoise, pomegranate, violet and olive only ever mean the movement kind, and always sit beside its icon and name.
 
@@ -185,8 +187,8 @@ Icons are one drawn set (20px grid, 1.6px round strokes, currentColor) in `src/i
 ## Components
 
 ### Buttons
-36px high, 9px radius, 600 weight. Default (white, hairline), `primary` (ink), `gold` (the WhatsApp send), `quiet`
-(text only), `sky` (outlined, on the masthead), `small` (30px). Hover darkens the border or fill; disabled is 50%.
+36px high, 9px radius, 600 weight. Default (white, hairline), `primary` (ink), `quiet` (accent-coloured text),
+`sky` (outlined, on the masthead), `small` (30px). Hover darkens the border or fill; disabled is 50%.
 
 ### Chips
 34px pills. Movement filters take their kind colour when pressed and always show icon, name and count.
@@ -196,31 +198,37 @@ The timetable and each panel are single white sheets (16px radius). Rows are sep
 Inside an opened pick-up, vehicles are 12px-radius cards in a grid; never nest further.
 
 ### Inputs / Fields
-Form fields: 40px, white, #8690ad border, focus is an accent border plus a 3px soft ring. Inline cells and steppers:
-32px, pale yellow, saved on blur.
+Form fields: 40px, white, #8690ad border, focus is an accent border plus a 3px soft ring; selects use the drawn
+chevron. Inline cells and steppers: 32px, pale yellow, saved on blur. Inline boxes: the same size in white.
 
 ### Navigation
-Text tabs in the masthead with a 3px gold underline for the current section; on phones a five-item bottom tab bar
-with icon over label, gold when current.
+Text tabs in the masthead with a 3px white underline for the current section; on phones a five-item bottom tab bar
+with icon over label, the current one lit.
 
 ### The day ribbon (signature)
 A 24-hour track that stretches to the page width (never under 1000px; it scrolls sideways when narrower), one lane
 per movement kind. A pill at each pick-up's time shows time, pax and flight. When the airline time differs from
 NKERP by 10 minutes or more the pill moves to the airline time with a gold ring and a drift badge; the NKERP time
 stays behind as a dashed tick (and a struck time where there is room) joined by a dotted gold thread. A gap of six
-hours or more is shown as "check" at the NKERP time instead. Past pills fade into the sky. Sunrise and sunset are
-labelled along the bottom.
+hours or more is shown as "check" at the NKERP time instead. Past pills fade into the sky. The now-line runs behind
+the pills with its label and dot on top. Sunrise and sunset are labelled along the bottom.
 
 ### The timetable row
-Closed: time (struck NKERP time and drift badge under it when moved, then "Meet 13:15" or "Leave Najaf 12:35"),
+Closed: time (struck NKERP time and drift badge under it when moved, then "Meet 13:15" or "Leave Najaf 12:35" in
+semibold, because that is the time the desk acts on),
 kind icon and name, flights and groups, one tag per vehicle with seats and driver, one tag per flight, pax. Open:
-seats needed and vajba, the vehicle mix steppers, a card per vehicle with a seat meter (hatched = kept for luggage),
-then the tours with Private, Not going, Zaereen and where each travels. Today's past rows fold under "Earlier
+seats needed and vajba, the vehicle mix steppers, a named card per vehicle ("Bus 1") with a seat meter (hatched = kept
+for luggage), Type and "Seats for zaereen", then the tours with Private, Not going, Zaereen and where each travels.
+The open row's head stays stuck to the top while its contents scroll. Today's past rows fold under "Earlier
 today" and a gold "Now" rule divides past from ahead.
 
+### Lists
+Zaereen is a list with aligned columns (tour, group and leader, zaereen, each movement with its day), one button per
+row. On phones the Vajba and Settings tables reflow into labelled two-column blocks instead of scrolling sideways.
+
 ### Needs you
-A list, not cards: a short mark on the left (drift, "Check", "New", a count), one sentence, one quiet action that
-opens the pick-up on the board. Flight changes whose time passed more than 90 minutes ago fold under "earlier today".
+A list, not cards: each line is one button with a short mark on the left (drift, "Check", "New", a count) and one
+sentence; pressing it opens the pick-up on the board. Flight changes whose time passed more than 90 minutes ago fold under "earlier today".
 
 ## Do's and Don'ts
 

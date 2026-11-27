@@ -14,7 +14,7 @@ const LANES: { name: string; kinds: Kind[]; cls: string; icon: IconName }[] = [
   { name: 'From Karbala', kinds: ['fromKarbala'], cls: 'k-fromKarbala', icon: 'fromKarbala' },
   { name: 'Atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1', icon: 'atraf' },
 ];
-const ROW = 31, PILL = 26, GHOST = 40;
+const GHOST = 40;
 const driftText = (d: number) => (Math.abs(d) >= SUSPECT_MIN ? 'check' : signed(d));
 
 /** A safe over-estimate of a pill's width, so neighbours on one row never overlap. */
@@ -40,6 +40,7 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
   }, []);
 
   const phone = cw > 0 && cw < 700;
+  const ROW = phone ? 27 : 28, PILL = phone ? 24 : 26;
   const gutter = phone ? 0 : 148;
   const padL = phone ? 16 : 4, padR = phone ? 20 : 18;
   const track = Math.max(phone ? 940 : 1000, cw - gutter - padL - padR);
@@ -81,28 +82,28 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
     return { ...lane, placed, rows: Math.max(1, rowsEnd.length), count: ws.length };
   }).filter((lane) => !phone || lane.count > 0);
 
-  const cap = phone ? 22 : 0;
+  const cap = phone ? 18 : 0;
   const hours = Array.from({ length: 13 }, (_, i) => i * 2);
   const dawn = (m: number) => `${((m / 1440) * 100).toFixed(2)}%`;
-  const glow = 'color-mix(in srgb, var(--gold) 9%, var(--sky-day))';
-  const sky = `linear-gradient(90deg, transparent ${dawn(sun.rise - 80)}, ${glow} ${dawn(sun.rise + 10)}, var(--sky-day) ${dawn(sun.rise + 100)}, `
-    + `var(--sky-day) ${dawn(sun.set - 100)}, ${glow} ${dawn(sun.set - 10)}, transparent ${dawn(sun.set + 80)})`;
+  // night, a warm seam at sunrise, daylight, a warm seam at sunset, night
+  const sky = `linear-gradient(90deg, transparent ${dawn(sun.rise - 75)}, var(--sky-glow) ${dawn(sun.rise - 5)}, var(--sky-day) ${dawn(sun.rise + 55)}, `
+    + `var(--sky-day) ${dawn(sun.set - 55)}, var(--sky-glow) ${dawn(sun.set + 5)}, transparent ${dawn(sun.set + 75)})`;
 
   return (
     <section className="ribbon" aria-label={`The day by hour: ${plural(waves.length, 'pick-up')}`}>
       <div className="ribbon-frame">
         <div className="ribbon-scroll" ref={scroller} tabIndex={-1}>
-          <div className="ribbon-inner" style={{ width: x0 + track + padR, paddingBottom: 24 }}>
+          <div className="ribbon-inner" style={{ width: x0 + track + padR, paddingBottom: phone ? 20 : 22 }}>
             <div className="ribbon-sky" style={{ left: x0, width: track, background: sky }} aria-hidden="true" />
             <div className="ribbon-hours" aria-hidden="true">
               {hours.map((h) => <span key={h} style={{ left: x(h * 60) }}>{String(h % 24).padStart(2, '0')}</span>)}
             </div>
             {waves.length > 0 && lanes.map((lane) => (
-              <div key={lane.name} className={`lane ${lane.cls}`} style={{ height: cap + 10 + lane.rows * ROW }}>
+              <div key={lane.name} className={`lane ${lane.cls}`} style={{ height: cap + 8 + lane.rows * ROW }}>
                 <span className="lane-name" style={phone ? undefined : { width: gutter }}><Icon name={lane.icon} size={16} />{lane.name}{lane.count > 0 && <small>{lane.count}</small>}</span>
                 {Array.from({ length: 25 }, (_, i) => <span key={i} className={`grid-line ${i % 2 ? 'half' : ''}`} style={{ left: x(i * 60) }} aria-hidden="true" />)}
                 {lane.placed.map((p) => {
-                  const top = cap + 5 + p.row * ROW + (ROW - PILL) / 2;
+                  const top = cap + 4 + p.row * ROW + (ROW - PILL) / 2;
                   const past = isToday ? toMin(p.time) < nowMin - 20 : p.w.date < board.today;
                   const label = `${lane.name === 'Atraf' ? (p.w.kind === 'atraf1' ? 'Atraf 1' : 'Atraf 2') : lane.name.replace(/s$/, '')} ${p.time}, ${p.w.place}${p.w.flights.length ? ', ' + p.w.flights.join(' and ') : ''}, `
                     + `${p.w.pax} pax, ${plural(p.w.vehicles.length, 'vehicle')}${p.drift !== undefined ? `, airline time ${span(p.drift)} ${p.drift > 0 ? 'later' : 'earlier'} than NKERP` : ''}`;
@@ -113,13 +114,13 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
                       {p.old !== undefined && p.ghost === undefined && p.old < p.left - 3 && <span className="thread" style={{ left: p.old + 1, width: p.left - p.old - 1, top: top + PILL / 2 - 1 }} aria-hidden="true" />}
                       {p.ghost !== undefined && (
                         <>
-                          <span className="ghost" style={{ left: p.ghost, top: top + 4, width: GHOST }} aria-hidden="true">{p.w.time}</span>
+                          <span className="ghost" style={{ left: p.ghost, top: top + (PILL - 18) / 2, width: GHOST }} aria-hidden="true">{p.w.time}</span>
                           {p.ghost < p.left
                             ? <span className="thread" style={{ left: p.ghost + GHOST, width: p.left - p.ghost - GHOST, top: top + PILL / 2 - 1 }} aria-hidden="true" />
                             : <span className="thread" style={{ left: p.left + p.width, width: p.ghost - p.left - p.width, top: top + PILL / 2 - 1 }} aria-hidden="true" />}
                         </>
                       )}
-                      <button className={`pill k-${p.w.kind} ${past ? 'past' : ''} ${p.drift !== undefined ? 'moved' : ''}`} style={{ left: p.left, top }}
+                      <button className={`pill k-${p.w.kind} ${past ? 'past' : ''} ${p.drift !== undefined ? 'moved' : ''}`} style={{ left: p.left, top, height: PILL }}
                         onClick={() => onPick(p.w)} aria-label={label} title={label}>
                         <span className="clock">{p.time}</span><span className="pax">{p.w.pax}</span>
                         {p.w.flights[0] && <span className="fl">{p.w.flights[0]}</span>}
@@ -133,7 +134,8 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
             {!waves.length && <div className="ribbon-empty">Nothing moves on this day in NKERP yet.</div>}
             <span className="sunmark" style={{ left: x(sun.rise) }}>Sunrise {fromMin(sun.rise)}</span>
             <span className="sunmark" style={{ left: x(sun.set) }}>Sunset {fromMin(sun.set)}</span>
-            {isToday && <span className="now" style={{ left: x(nowMin) }}><span>Now {now.slice(11, 16)}</span></span>}
+            {isToday && <span className="now" style={{ left: x(nowMin) }} aria-hidden="true" />}
+            {isToday && <span className="now-cap" style={{ left: x(nowMin) }}><span>Now {now.slice(11, 16)}</span></span>}
           </div>
         </div>
       </div>

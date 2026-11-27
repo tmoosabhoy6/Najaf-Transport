@@ -43,7 +43,7 @@ export function VajbaTab({ board, derived, run }: { board: Board; derived: Deriv
             Edit the pale yellow cells here or in the Sheet's Vajba stock tab.
           </p>
           <div className="scroll-x">
-            <table className="grid stock">
+            <table className="grid stock reflow">
               <thead><tr><th>Item</th><th>Per packet</th><th>Counted</th><th>On</th><th>Received</th><th className="n">Used</th><th className="n">Left</th><th className="n">Needed</th><th className="n">To order</th><th><span className="sr">Remove</span></th></tr></thead>
               <tbody>
                 {board.stock.map((s) => {
@@ -53,16 +53,16 @@ export function VajbaTab({ board, derived, run }: { board: Board; derived: Deriv
                   const order = Math.max(0, need - left);
                   return (
                     <tr key={s.id}>
-                      <td><Cell value={s.name} wide label={`Name of ${s.name}`} onSave={(v) => save({ id: s.id, name: String(v) })} /><small>{s.unit}</small></td>
-                      <td><Cell value={s.perPacket} num label={`${s.name} per packet`} onSave={(v) => save({ id: s.id, perPacket: Number(v) })} /></td>
-                      <td><Cell value={s.counted} num label={`${s.name} counted`} onSave={(v) => save({ id: s.id, counted: Number(v) })} /></td>
-                      <td><Cell value={s.countedOn} date label={`${s.name} counted on`} onSave={(v) => save({ id: s.id, countedOn: String(v) })} /></td>
-                      <td><Receive item={s} onAdd={(q) => save({ id: s.id, received: s.received + q }, `${q} ${s.unit} of ${s.name} added`)} /></td>
-                      <td className="n">{used}</td>
-                      <td className={`n ${left < 0 ? 'neg' : ''}`}>{left}</td>
-                      <td className="n" title={`Next ${s.reorderDays} days`}>{need}</td>
-                      <td className={`n ${order ? 'order' : ''}`}>{order || <span className="muted" aria-label="nothing">0</span>}</td>
-                      <td><button className="btn small quiet" onClick={() => save({ id: s.id, remove: true }, `${s.name} removed`)} aria-label={`Remove ${s.name}`}>Remove</button></td>
+                      <td className="full" data-label="Item"><Cell value={s.name} wide label={`Name of ${s.name}`} onSave={(v) => save({ id: s.id, name: String(v) })} /><small>{s.unit}</small></td>
+                      <td data-label="Per packet"><Cell value={s.perPacket} num label={`${s.name} per packet`} onSave={(v) => save({ id: s.id, perPacket: Number(v) })} /></td>
+                      <td data-label="Counted"><Cell value={s.counted} num label={`${s.name} counted`} onSave={(v) => save({ id: s.id, counted: Number(v) })} /></td>
+                      <td data-label="Counted on"><Cell value={s.countedOn} date label={`${s.name} counted on`} onSave={(v) => save({ id: s.id, countedOn: String(v) })} /></td>
+                      <td data-label="Received"><Receive item={s} onAdd={(q) => save({ id: s.id, received: s.received + q }, `${q} ${s.unit} of ${s.name} added`)} /></td>
+                      <td className="n" data-label="Used">{used}</td>
+                      <td className={`n ${left < 0 ? 'neg' : ''}`} data-label="Left">{left}</td>
+                      <td className="n" title={`Next ${s.reorderDays} days`} data-label={`Needed, next ${s.reorderDays} days`}>{need}</td>
+                      <td className={`n ${order ? 'order' : ''}`} data-label="To order">{order || <span className="muted" aria-label="nothing">0</span>}</td>
+                      <td className="full"><button className="btn small quiet" onClick={() => save({ id: s.id, remove: true }, `${s.name} removed`)} aria-label={`Remove ${s.name}`}>Remove</button></td>
                     </tr>
                   );
                 })}
@@ -94,7 +94,7 @@ function Receive({ item, onAdd }: { item: StockItem; onAdd: (q: number) => void 
   return (
     <span className="receive">
       <b>{item.received}</b>
-      <input className="cell num" style={{ width: 68 }} type="number" inputMode="decimal" min={0} placeholder="Add" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Add received ${item.name}`}
+      <input className="box num" style={{ width: 68 }} type="number" inputMode="decimal" min={0} placeholder="Add" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Add received ${item.name}`}
         onKeyDown={(e) => e.key === 'Enter' && add()} />
       {Number(q) > 0 && <button className="btn small" onClick={add}>Add</button>}
     </span>
@@ -107,8 +107,8 @@ function AddItem({ today, onAdd }: { today: string; onAdd: (i: Omit<StockItem, '
   const add = () => { if (!name.trim()) return; onAdd({ id: '', name: name.trim(), unit, perPacket: 1, counted: 0, countedOn: today, received: 0, reorderDays: 3 }); setName(''); };
   return (
     <form className="row-actions" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); add(); }}>
-      <input className="cell wide" placeholder="New item, e.g. Khajur" value={name} onChange={(e) => setName(e.target.value)} aria-label="New item name" />
-      <input className="cell" style={{ width: 84 }} placeholder="Unit" value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit of the new item" />
+      <input className="box wide" placeholder="New item, e.g. Khajur" value={name} onChange={(e) => setName(e.target.value)} aria-label="New item name" />
+      <input className="box" style={{ width: 84 }} placeholder="Unit" value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Unit of the new item" />
       <button className="btn" type="submit" disabled={!name.trim()}>Add item</button>
     </form>
   );

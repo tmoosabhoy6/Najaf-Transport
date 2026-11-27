@@ -75,7 +75,7 @@ export function CarsTab({ board, run, say }: { board: Board; run: Run; say: (t: 
             <h3 className="title" id="car-msg" style={{ marginBottom: 12 }}>Message for the driver and the passenger</h3>
             <pre className="msg">{msg}</pre>
             <div className="row-actions">
-              <a className="btn gold" href={waLink(c.driverPhone, carMessage(c))} target="_blank" rel="noreferrer"><Icon name="send" size={16} />WhatsApp the driver</a>
+              <a className="btn primary" href={waLink(c.driverPhone, carMessage(c))} target="_blank" rel="noreferrer"><Icon name="send" size={16} />WhatsApp the driver</a>
               <a className="btn" href={waLink(c.phone, carMessage(c))} target="_blank" rel="noreferrer"><Icon name="send" size={16} />WhatsApp the passenger</a>
               <button className="btn quiet" onClick={copy}><Icon name="copy" size={16} />Copy</button>
             </div>

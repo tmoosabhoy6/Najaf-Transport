@@ -160,8 +160,16 @@ export function plan({ legs, tours, edits, settings }: PlanInput): PlanOutput {
       const joins = current && ((fn && current.flights.has(fn)) || t - current.start <= settings.waveMinutes);
       if (!joins) {
         const anchor: string = fn || leg.time;
-        current = { key: `${leg.date}|${leg.kind}|${placeKey(leg)}|${anchor}`, start: t, flights: new Set(), legs: [] };
-        waves.set(current.key, { kind: leg.kind, date: leg.date, place: leg.place, legs: current.legs });
+        const key = `${leg.date}|${leg.kind}|${placeKey(leg)}|${anchor}`;
+        // The same flight number can appear twice on a day, hours apart (a wrong time in NKERP, or two rotations). The later
+        // pick-up keeps the plain key, where its edits already live; the earlier one moves aside so it is not overwritten.
+        const earlier = waves.get(key);
+        if (earlier) {
+          waves.delete(key);
+          waves.set(`${key}@${earlier.legs[0].time}`, earlier);
+        }
+        current = { key, start: t, flights: new Set(), legs: [] };
+        waves.set(key, { kind: leg.kind, date: leg.date, place: leg.place, legs: current.legs });
       }
       if (fn) current!.flights.add(fn);
       current!.legs.push(leg);

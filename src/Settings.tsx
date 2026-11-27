@@ -27,16 +27,16 @@ export function SettingsTab({ board, run }: { board: Board; run: Run }) {
             The planner picks the cheapest mix that seats everyone, keeping each group together where it can.
           </p>
           <div className="scroll-x">
-            <table className="grid">
+            <table className="grid reflow">
               <thead><tr><th>Vehicle</th><th>Seats</th><th>Seats with luggage</th><th>Running cost</th><th>Planner may use</th></tr></thead>
               <tbody>
                 {(Object.keys(s.fleet) as VehicleType[]).map((t) => (
                   <tr key={t}>
-                    <td><b style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name={vehicleIcon(t)} />{VEHICLE_LABEL[t]}</b></td>
-                    <td><input className="cell num" type="number" inputMode="numeric" min={1} value={s.fleet[t].seats} onChange={(e) => fleet(t, 'seats', Number(e.target.value) || 1)} aria-label={`${VEHICLE_LABEL[t]} seats`} /></td>
-                    <td><input className="cell num" type="number" inputMode="numeric" min={0} value={s.fleet[t].luggageSeats} onChange={(e) => fleet(t, 'luggageSeats', Number(e.target.value) || 0)} aria-label={`${VEHICLE_LABEL[t]} seats with luggage`} /></td>
-                    <td><input className="cell num" type="number" inputMode="decimal" step={0.05} min={0.05} value={s.fleet[t].cost} onChange={(e) => fleet(t, 'cost', Number(e.target.value) || 1)} aria-label={`${VEHICLE_LABEL[t]} running cost`} /></td>
-                    <td><input type="checkbox" checked={s.fleet[t].auto} onChange={(e) => fleet(t, 'auto', e.target.checked)} aria-label={`Planner may use ${VEHICLE_LABEL[t].toLowerCase()}`} /></td>
+                    <td className="full"><b style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name={vehicleIcon(t)} />{VEHICLE_LABEL[t]}</b></td>
+                    <td data-label="Seats"><input className="box num" type="number" inputMode="numeric" min={1} value={s.fleet[t].seats} onChange={(e) => fleet(t, 'seats', Number(e.target.value) || 1)} aria-label={`${VEHICLE_LABEL[t]} seats`} /></td>
+                    <td data-label="Seats with luggage"><input className="box num" type="number" inputMode="numeric" min={0} value={s.fleet[t].luggageSeats} onChange={(e) => fleet(t, 'luggageSeats', Number(e.target.value) || 0)} aria-label={`${VEHICLE_LABEL[t]} seats with luggage`} /></td>
+                    <td data-label="Running cost"><input className="box num" type="number" inputMode="decimal" step={0.05} min={0.05} value={s.fleet[t].cost} onChange={(e) => fleet(t, 'cost', Number(e.target.value) || 1)} aria-label={`${VEHICLE_LABEL[t]} running cost`} /></td>
+                    <td data-label="Planner may use"><input type="checkbox" checked={s.fleet[t].auto} onChange={(e) => fleet(t, 'auto', e.target.checked)} aria-label={`Planner may use ${VEHICLE_LABEL[t].toLowerCase()}`} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -50,14 +50,14 @@ export function SettingsTab({ board, run }: { board: Board; run: Run }) {
           </div>
           <h3 className="title" id="set-timing" style={{ marginTop: 26, marginBottom: 6 }}>Timing at each place</h3>
           <div className="scroll-x">
-            <table className="grid" aria-labelledby="set-timing">
+            <table className="grid reflow" aria-labelledby="set-timing">
               <thead><tr><th>Place</th><th>Leave Najaf before a flight (min)</th><th>Meet after landing (min)</th></tr></thead>
               <tbody>
                 {places.map((p) => (
                   <tr key={p}>
-                    <td>{p}</td>
-                    <td><input className="cell num" type="number" inputMode="numeric" value={s.pickupLead[p] ?? 0} onChange={(e) => setS({ ...s, pickupLead: { ...s.pickupLead, [p]: Number(e.target.value) || 0 } })} aria-label={`${p}: leave Najaf before a flight, minutes`} /></td>
-                    <td><input className="cell num" type="number" inputMode="numeric" value={s.arrivalMeet[p] ?? 0} onChange={(e) => setS({ ...s, arrivalMeet: { ...s.arrivalMeet, [p]: Number(e.target.value) || 0 } })} aria-label={`${p}: meet after landing, minutes`} /></td>
+                    <td className="full"><b>{p}</b></td>
+                    <td data-label="Leave Najaf before a flight (min)"><input className="box num" type="number" inputMode="numeric" value={s.pickupLead[p] ?? 0} onChange={(e) => setS({ ...s, pickupLead: { ...s.pickupLead, [p]: Number(e.target.value) || 0 } })} aria-label={`${p}: leave Najaf before a flight, minutes`} /></td>
+                    <td data-label="Meet after landing (min)"><input className="box num" type="number" inputMode="numeric" value={s.arrivalMeet[p] ?? 0} onChange={(e) => setS({ ...s, arrivalMeet: { ...s.arrivalMeet, [p]: Number(e.target.value) || 0 } })} aria-label={`${p}: meet after landing, minutes`} /></td>
                   </tr>
                 ))}
               </tbody>

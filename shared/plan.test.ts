@@ -71,3 +71,18 @@ test('a coaster given only 10 of its 20 seats', () => {
   assert.equal(out.waves[0].vehicles[0].seated, 10);
   assert.equal(seated, 18);
 });
+
+test('one flight number at two times of a day gives two pick-ups, and no tour is lost', () => {
+  const legs = [
+    leg({ tourId: 1, short: '4113', pax: 2, time: '07:00', place: 'Najaf Airport', flight: 'IA 442' }),
+    leg({ tourId: 2, short: '3333', pax: 3, time: '12:00', place: 'Najaf Airport', flight: 'G9 368' }),
+    leg({ tourId: 3, short: '2991', pax: 7, time: '17:55', place: 'Najaf Airport', flight: 'IA 442' }),
+  ];
+  const { waves } = plan({ legs, tours: {}, edits: EMPTY_EDITS, settings: DEFAULT_SETTINGS });
+  assert.equal(waves.length, 3);
+  assert.equal(waves.reduce((a, w) => a + w.pax, 0), 12);
+  assert.equal(new Set(waves.map((w) => w.key)).size, 3);
+  // the later pick-up keeps the plain key, so edits made before this fix stay with the pick-up they were made on
+  assert.equal(waves.find((w) => w.time === '17:55')!.key, '2026-11-28|arrival|Najaf Airport|IA442');
+  assert.equal(waves.find((w) => w.time === '07:00')!.key, '2026-11-28|arrival|Najaf Airport|IA442@07:00');
+});

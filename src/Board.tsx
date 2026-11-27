@@ -129,8 +129,9 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
         <span className="mv-time">
           <span className="clock">{v.time}</span>
           {v.moved && <span className="was"><s>{w.time}</s><span className="badge">{signed(v.drift)}</span></span>}
-          {v.otherDay && <span className="when">on {v.otherDay}</span>}
-          {v.pickup && <span className="when">{w.kind === 'departure' ? `Leave Najaf ${v.pickup}${v.pickup > v.time ? ', the night before' : ''}` : `Meet ${v.pickup}`}</span>}
+          {v.otherDay && <span className="when note">on {v.otherDay}</span>}
+          {v.pickup && <span className="when">{w.kind === 'departure' ? 'Leave Najaf' : 'Meet'} <b className="clock">{v.pickup}</b></span>}
+          {v.pickup && w.kind === 'departure' && v.pickup > v.time && <span className="when note">the night before</span>}
         </span>
         <span className="mv-main">
           <span className="mv-title">
@@ -281,19 +282,23 @@ function VehicleCard({ v, w, board, edit }: { v: VehiclePlan; w: Wave; board: Bo
     <div className={`veh ${v.manual ? 'manual' : ''}`}>
       <div className="veh-top">
         <Icon name={vehicleIcon(v.type)} size={20} />
-        <select className="select" aria-label={`Type of vehicle ${v.n}`} value={v.type} onChange={(e) => edit('vehicle', v.key, { type: e.target.value, allotted: null })}>
-          {TYPES.map((t) => <option key={t} value={t}>{VEHICLE_LABEL[t]}</option>)}
-        </select>
-        <b>{v.n}</b>
+        <b>{name}</b>
         <span className="right"><b>{v.vajba}</b> vajba</span>
       </div>
       <div className="meter" role="img" aria-label={`${v.seated} of ${v.allotted} seats used${bags ? `, ${bags} kept for luggage` : ''}`}>
         <i className="on" style={{ width: `${(v.seated / Math.max(1, v.seats)) * 100}%` }} />
         {bags > 0 && <i className="bag" style={{ width: `${(bags / v.seats) * 100}%` }} />}
       </div>
-      <div className="veh-seats">
-        <span><b>{v.seated}</b> of {v.allotted} seats{bags ? `, ${bags} for luggage` : ''}</span>
-        <Stepper value={v.allotted} min={0} max={v.seats} onChange={(n) => edit('vehicle', v.key, { allotted: n })} label={`Seats for zaereen in ${name}`} />
+      <div className="veh-seats"><span><b>{v.seated}</b> of {v.allotted} seats taken{bags ? `, ${bags} kept for luggage` : ''}</span></div>
+      <div className="veh-ctl">
+        <label>Type
+          <select className="select" value={v.type} onChange={(e) => edit('vehicle', v.key, { type: e.target.value, allotted: null })}>
+            {TYPES.map((t) => <option key={t} value={t}>{VEHICLE_LABEL[t]}</option>)}
+          </select>
+        </label>
+        <span className="lab">Seats for zaereen
+          <Stepper value={v.allotted} min={0} max={v.seats} onChange={(n) => edit('vehicle', v.key, { allotted: n })} label={`Seats for zaereen in ${name}`} />
+        </span>
       </div>
       {v.allotted !== full && (
         <div className="veh-note"><span>Usually {full} on this trip</span>
@@ -322,15 +327,15 @@ export function Stepper({ value, min = 0, max, onChange, label }: { value: numbe
 
 /* ---------------- needs you ---------------- */
 
-interface Item { key: string; tone: 'warn' | 'bad' | 'info' | 'plain'; mark: string; text: React.ReactNode; action?: React.ReactNode; earlier?: boolean }
+interface Item { key: string; tone: 'warn' | 'bad' | 'info' | 'plain'; mark: string; text: React.ReactNode; go?: () => void; goLabel?: string; earlier?: boolean }
 
 function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { now: string }) {
   const items: Item[] = [];
   const seen = new Set<string>();
   const dayStart = now.slice(0, 11) + '00:00';
-  const goTo = (w?: Wave) => w && <button className="btn small quiet" onClick={() => reveal(w)}>Show on the board</button>;
+  const goTo = (w?: Wave) => (w ? () => reveal(w) : undefined);
 
-  if (board.sync.error) items.push({ key: 'err', tone: 'bad', mark: 'Sync', text: <p>{board.sync.error}</p> });
+  if (board.sync.error) items.push({ key: 'err', tone: 'bad', mark: 'Sync', text: <>{board.sync.error}</> });
 
   for (const l of board.legs) {
     if (!l.flight || (l.date !== day && l.date !== board.today) || `${l.date}T${l.time}` < dayStart) continue;
@@ -350,40 +355,43 @@ function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { no
     items.push({
       key: k, tone: 'warn', mark: suspect ? 'Check' : signed(d), earlier: (live > nkerp ? live : nkerp) < shift(now, -90),
       text: suspect
-        ? <p><b>{l.flight}</b>: the airline shows <b>{clockOn(live, l.date, board.today)}</b>, NKERP has {l.time} {dayName}. That is {span(d)} apart, so the flight number or time in NKERP may be wrong.<small>Tours {tours.map((t) => t.short).join(', ')}</small></p>
-        : <p><b>{l.flight}</b> {verb} at <b>{clockOn(live, l.date, board.today)}</b> {dayName}, not {l.time} as in NKERP.<small>{f?.status ? `${f.status}. ` : ''}Tours {tours.map((t) => t.short).join(', ')}</small></p>,
-      action: goTo(wave),
+        ? <><b>{l.flight}</b>: the airline shows <b>{clockOn(live, l.date, board.today)}</b>, NKERP has {l.time} {dayName}. That is {span(d)} apart, so the flight number or time in NKERP may be wrong.<small>Tours {tours.map((t) => t.short).join(', ')}</small></>
+        : <><b>{l.flight}</b> {verb} at <b>{clockOn(live, l.date, board.today)}</b> {dayName}, not {l.time} as in NKERP.<small>{f?.status ? `${f.status}. ` : ''}Tours {tours.map((t) => t.short).join(', ')}</small></>,
+      go: goTo(wave), goLabel: 'Show on the board',
     });
   }
 
   const soon = derived.waves.filter((w) => w.date === board.today && `${w.date}T${w.time}` > now && diffMin(now, `${w.date}T${w.time}`) < 360)
     .flatMap((w) => w.vehicles.filter((x) => !x.driver).map((x) => ({ w, x })));
   if (soon.length) items.push({ key: 'drivers', tone: 'plain', mark: String(soon.length),
-    text: <p>{plural(soon.length, 'vehicle')} in the next 6 hours {soon.length === 1 ? 'has' : 'have'} no driver yet.<small>The first is the {soon[0].w.time} {soon[0].w.kind === 'arrival' || soon[0].w.kind === 'departure' ? KIND_LABEL[soon[0].w.kind].toLowerCase() : KIND_LABEL[soon[0].w.kind]}.</small></p>, action: goTo(soon[0].w) });
+    text: <>{plural(soon.length, 'vehicle')} in the next 6 hours {soon.length === 1 ? 'has' : 'have'} no driver yet.<small>The first is the {soon[0].w.time} {soon[0].w.kind === 'arrival' || soon[0].w.kind === 'departure' ? KIND_LABEL[soon[0].w.kind].toLowerCase() : KIND_LABEL[soon[0].w.kind]}.</small></>,
+    go: goTo(soon[0].w), goLabel: 'Show the first on the board' });
 
   const fresh = board.legs.filter((l) => l.date >= board.today && board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < NEW_MS);
   const byTour = new Map<string, Leg[]>();
   for (const l of fresh) (byTour.get(l.short) ?? byTour.set(l.short, []).get(l.short)!).push(l);
   if (byTour.size && byTour.size <= 8) {
     for (const [short, ls] of byTour) items.push({ key: 'n' + short, tone: 'info', mark: 'New',
-      text: <p>Tour <b>{short}</b> {ls[0].group} came into NKERP {ago(board.firstSeen[ls[0].key])}.<small>{ls.map((l) => `${KIND_LABEL[l.kind]} ${onDay(l.date, board.today)} ${l.time}`).join(', ')}</small></p>,
-      action: <button className="btn small quiet" onClick={() => openTour(ls[0].tourId)}>Zaereen</button> });
+      text: <>Tour <b>{short}</b> {ls[0].group} came into NKERP {ago(board.firstSeen[ls[0].key])}.<small>{ls.map((l) => `${KIND_LABEL[l.kind]} ${onDay(l.date, board.today)} ${l.time}`).join(', ')}</small></>,
+      go: () => openTour(ls[0].tourId), goLabel: 'Open the zaereen list' });
   } else if (byTour.size > 8) {
-    items.push({ key: 'new', tone: 'info', mark: String(byTour.size), text: <p>{byTour.size} tours came into NKERP in the last 12 hours.<small>They are on the board, marked New.</small></p> });
+    items.push({ key: 'new', tone: 'info', mark: String(byTour.size), text: <>{byTour.size} tours came into NKERP in the last 12 hours.<small>They are on the board, marked New.</small></> });
   }
 
   const live = items.filter((i) => !i.earlier), earlier = items.filter((i) => i.earlier);
-  const line = (i: Item) => (
-    <div key={i.key} className={`need ${i.tone === 'warn' ? '' : i.tone}`}>
-      <span className="mark">{i.mark}</span>{i.text}{i.action && <span className="act">{i.action}</span>}
-    </div>
-  );
+  const line = (i: Item) => {
+    const cls = `need ${i.tone === 'warn' ? '' : i.tone}`;
+    const body = <><span className="mark">{i.mark}</span><span className="txt">{i.text}</span></>;
+    return i.go
+      ? <button key={i.key} className={cls} onClick={i.go} title={i.goLabel}>{body}<Icon name="chevron" size={16} className="go" /></button>
+      : <div key={i.key} className={cls}>{body}</div>;
+  };
   return (
     <section className="panel">
       <div className="panel-head"><h3>Needs you</h3><span className={`count ${live.length ? '' : 'zero'}`}>{live.length}</span></div>
       {!live.length && <div className="allclear"><Icon name="check" /><span>Nothing right now. Changed flight times, new tours and vehicles without a driver show up here.</span></div>}
       {live.slice(0, 8).map(line)}
-      {live.length > 8 && <div className="need plain"><span className="mark">+{live.length - 8}</span><p>more, further down the board.</p></div>}
+      {live.length > 8 && <div className="need plain"><span className="mark">+{live.length - 8}</span><span className="txt">more, further down the board.</span></div>}
       {earlier.length > 0 && (
         <details className="need-more">
           <summary>{plural(earlier.length, 'flight change')} earlier today<Icon name="chevron" size={16} /></summary>
