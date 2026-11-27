@@ -1,39 +1,61 @@
-import { useEffect, useRef } from 'react';
-import { diffMin, flightKey, liveTime, toMin } from '../shared/plan.ts';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { fromMin, toMin } from '../shared/plan.ts';
+import { sunTimes } from '../shared/sun.ts';
 import type { Kind, Wave } from '../shared/types.ts';
 import type { Board } from './api.ts';
-import { nowLocal, signed } from './util.ts';
+import { Icon, type IconName } from './icons.tsx';
+import { MOVED_MIN, SUSPECT_MIN, span, waveLive } from './live.ts';
+import { nowLocal, plural, signed } from './util.ts';
 
-const TRACK = 1040; // px for 24 hours
-const LEFT = 120;
-const LANES: { name: string; kinds: Kind[]; cls: string }[] = [
-  { name: 'Arrivals', kinds: ['arrival'], cls: 'k-arrival' },
-  { name: 'Departures', kinds: ['departure'], cls: 'k-departure' },
-  { name: 'To Karbala', kinds: ['toKarbala'], cls: 'k-toKarbala' },
-  { name: 'From Karbala', kinds: ['fromKarbala'], cls: 'k-fromKarbala' },
-  { name: 'Atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1' },
+const LANES: { name: string; kinds: Kind[]; cls: string; icon: IconName }[] = [
+  { name: 'Arrivals', kinds: ['arrival'], cls: 'k-arrival', icon: 'arrival' },
+  { name: 'Departures', kinds: ['departure'], cls: 'k-departure', icon: 'departure' },
+  { name: 'To Karbala', kinds: ['toKarbala'], cls: 'k-toKarbala', icon: 'toKarbala' },
+  { name: 'From Karbala', kinds: ['fromKarbala'], cls: 'k-fromKarbala', icon: 'fromKarbala' },
+  { name: 'Atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1', icon: 'atraf' },
 ];
-const x = (min: number) => LEFT + (Math.max(0, Math.min(1440, min)) / 1440) * TRACK;
+const ROW = 31, PILL = 26, GHOST = 40;
+const driftText = (d: number) => (Math.abs(d) >= SUSPECT_MIN ? 'check' : signed(d));
 
-export function waveLive(w: Wave, board: Board) {
-  for (const f of w.flights) {
-    const live = liveTime(board.flights[flightKey(f, w.date, w.kind)]);
-    if (live) return { live, drift: diffMin(`${w.date}T${w.time}`, live) };
-  }
-  return null;
+/** A safe over-estimate of a pill's width, so neighbours on one row never overlap. */
+function pillWidth(time: string, pax: number, flight: string | undefined, drift: number | undefined) {
+  let w = 18 + time.length * 7.4 + 6 + String(pax).length * 8;
+  if (flight) w += 6 + flight.replace(/ /g, '').length * 7.6 + (flight.split(' ').length - 1) * 3.4;
+  if (drift !== undefined) w += 6 + driftText(drift).length * 7.2 + 6;
+  return Math.ceil(w * 1.04);
 }
 
-interface Placed { w: Wave; left: number; width: number; ghost?: number; drift?: number; time: string; row: number }
+interface Placed { w: Wave; x: number; left: number; width: number; old?: number; ghost?: number; drift?: number; time: string; row: number }
 
-export function Ribbon({ waves, board, isToday, onPick }: { waves: Wave[]; board: Board; isToday: boolean; onPick: (w: Wave) => void }) {
+export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[]; board: Board; date: string; isToday: boolean; onPick: (w: Wave) => void }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const [cw, setCw] = useState(0);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    setCw(el.clientWidth);
+    const ro = new ResizeObserver(() => setCw(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const phone = cw > 0 && cw < 700;
+  const gutter = phone ? 0 : 148;
+  const padL = phone ? 16 : 4, padR = phone ? 20 : 18;
+  const track = Math.max(phone ? 940 : 1000, cw - gutter - padL - padR);
+  const x0 = gutter + padL;
+  const x = (min: number) => x0 + (Math.max(0, Math.min(1440, min)) / 1440) * track;
+  const end = x0 + track + padR - 4;
   const now = nowLocal();
   const nowMin = toMin(now.slice(11, 16));
+  const sun = sunTimes(date);
 
   useEffect(() => {
     const el = scroller.current;
-    if (el && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, x(isToday ? nowMin : toMin(waves[0]?.time ?? '06:00')) - el.clientWidth / 3);
-  }, [isToday, waves.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!el || !cw || el.scrollWidth <= el.clientWidth + 1) return;
+    const focus = isToday ? nowMin : toMin([...waves].sort((a, b) => a.time.localeCompare(b.time))[0]?.time ?? '06:00');
+    el.scrollLeft = Math.max(0, x(focus) - x0 - el.clientWidth * 0.22);
+  }, [isToday, date, waves.length, cw > 0, phone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lanes = LANES.map((lane) => {
     const placed: Placed[] = [];
@@ -41,57 +63,78 @@ export function Ribbon({ waves, board, isToday, onPick }: { waves: Wave[]; board
     const ws = waves.filter((w) => lane.kinds.includes(w.kind)).sort((a, b) => a.time.localeCompare(b.time));
     for (const w of ws) {
       const l = waveLive(w, board);
-      const moved = l && Math.abs(l.drift) >= 10 && l.live.slice(0, 10) === w.date ? l : null;
-      const time = moved ? moved.live.slice(11, 16) : w.time;
-      const left = x(toMin(time));
-      const label = `${time} ${w.pax} ${w.flights[0] ?? ''}${moved ? ' +00' : ''}`;
-      const width = 26 + label.length * 7.2;
-      const ghost = moved ? x(toMin(w.time)) : undefined;
-      const start = Math.min(left, ghost ?? left) - 4, end = Math.max(left + width, (ghost ?? 0) + 52);
+      const drifted = l && Math.abs(l.drift) >= MOVED_MIN ? l : null;
+      // The pill sits at the airline's time when that is on this day; a time on another day keeps the NKERP place and only shows the drift.
+      const shift = drifted && drifted.live.slice(0, 10) === w.date ? drifted : null;
+      const time = shift ? shift.live.slice(11, 16) : w.time;
+      const at = x(toMin(time));
+      const width = pillWidth(time, w.pax, w.flights[0], drifted?.drift);
+      const left = Math.max(x0, Math.min(at, end - width));
+      const old = shift ? x(toMin(w.time)) : undefined;
+      // The struck NKERP time is written out only where it clears the pill: left of it for a delay, right of it for an early flight.
+      const ghost = old === undefined ? undefined : old + GHOST + 8 <= left ? old : old >= left + width + 8 && old + GHOST <= end ? old : undefined;
+      const start = Math.min(left, old ?? left) - 6, stop = Math.max(left + width, ghost !== undefined ? ghost + GHOST : 0, old ?? 0);
       let row = rowsEnd.findIndex((e) => e < start);
-      if (row < 0) { row = rowsEnd.length; rowsEnd.push(end); } else rowsEnd[row] = end;
-      placed.push({ w, left, width, ghost, drift: moved?.drift, time, row });
+      if (row < 0) { row = rowsEnd.length; rowsEnd.push(stop); } else rowsEnd[row] = stop;
+      placed.push({ w, x: at, left, width, old, ghost, drift: drifted?.drift, time, row });
     }
-    return { ...lane, placed, rows: Math.max(1, rowsEnd.length) };
-  });
+    return { ...lane, placed, rows: Math.max(1, rowsEnd.length), count: ws.length };
+  }).filter((lane) => !phone || lane.count > 0);
+
+  const cap = phone ? 22 : 0;
+  const hours = Array.from({ length: 13 }, (_, i) => i * 2);
+  const dawn = (m: number) => `${((m / 1440) * 100).toFixed(2)}%`;
+  const glow = 'color-mix(in srgb, var(--gold) 9%, var(--sky-day))';
+  const sky = `linear-gradient(90deg, transparent ${dawn(sun.rise - 80)}, ${glow} ${dawn(sun.rise + 10)}, var(--sky-day) ${dawn(sun.rise + 100)}, `
+    + `var(--sky-day) ${dawn(sun.set - 100)}, ${glow} ${dawn(sun.set - 10)}, transparent ${dawn(sun.set + 80)})`;
 
   return (
-    <section className="ribbon" aria-label="The day by hour">
-      <div className="ribbon-scroll" ref={scroller}>
-        <div className="ribbon-inner" style={{ width: LEFT + TRACK + 22 }}>
-          <div className="ribbon-hours">
-            {Array.from({ length: 13 }, (_, i) => <span key={i} style={{ left: x(i * 120) }}>{String(i * 2).padStart(2, '0')}</span>)}
-          </div>
-          {lanes.map((lane) => (
-            <div key={lane.name} className={`lane ${lane.cls}`} style={{ height: 12 + lane.rows * 36 }}>
-              <span className="lane-name">{lane.name}</span>
-              {Array.from({ length: 25 }, (_, i) => <span key={i} className="grid-line" style={{ left: x(i * 60), opacity: i % 2 ? 0.5 : 1 }} />)}
-              {lane.placed.map((p) => {
-                const top = 6 + p.row * 36;
-                const past = isToday ? toMin(p.time) < nowMin - 20 : p.w.date < board.today;
-                const kindCls = `k-${p.w.kind}`;
-                return (
-                  <span key={p.w.key}>
-                    {p.ghost !== undefined && (
-                      <>
-                        <span className="ghost" style={{ left: p.ghost, top: top + 5 }} aria-hidden>{p.w.time}</span>
-                        <span className="thread" style={{ left: Math.min(p.ghost + 44, p.left), width: Math.abs(p.left - (p.ghost + 44)), top: top + 14 }} aria-hidden />
-                      </>
-                    )}
-                    <button className={`pill ${kindCls} ${past ? 'past' : ''} ${p.ghost !== undefined ? 'moved' : ''}`} style={{ left: p.left, top: top + 2 }}
-                      onClick={() => onPick(p.w)}
-                      title={`${p.w.place}${p.w.flights.length ? ', ' + p.w.flights.join(', ') : ''}: ${p.w.pax} pax, ${p.w.vehicles.length} vehicles`}>
-                      <span className="num">{p.time}</span><span className="pax">{p.w.pax}</span>
-                      {p.w.flights[0] && <span style={{ opacity: 0.75 }}>{p.w.flights[0]}</span>}
-                      {p.drift !== undefined && <span className="drift">{signed(p.drift)}</span>}
-                    </button>
-                  </span>
-                );
-              })}
+    <section className="ribbon" aria-label={`The day by hour: ${plural(waves.length, 'pick-up')}`}>
+      <div className="ribbon-frame">
+        <div className="ribbon-scroll" ref={scroller} tabIndex={-1}>
+          <div className="ribbon-inner" style={{ width: x0 + track + padR, paddingBottom: 24 }}>
+            <div className="ribbon-sky" style={{ left: x0, width: track, background: sky }} aria-hidden="true" />
+            <div className="ribbon-hours" aria-hidden="true">
+              {hours.map((h) => <span key={h} style={{ left: x(h * 60) }}>{String(h % 24).padStart(2, '0')}</span>)}
             </div>
-          ))}
-          {isToday && <span className="now" data-t={now.slice(11, 16)} style={{ left: x(nowMin) }} aria-label={`Now ${now.slice(11, 16)}`} />}
-          {!waves.length && <div className="ribbon-empty" style={{ position: 'absolute', left: LEFT, top: 90 }}>Nothing moves on this day in NKERP yet.</div>}
+            {waves.length > 0 && lanes.map((lane) => (
+              <div key={lane.name} className={`lane ${lane.cls}`} style={{ height: cap + 10 + lane.rows * ROW }}>
+                <span className="lane-name" style={phone ? undefined : { width: gutter }}><Icon name={lane.icon} size={16} />{lane.name}{lane.count > 0 && <small>{lane.count}</small>}</span>
+                {Array.from({ length: 25 }, (_, i) => <span key={i} className={`grid-line ${i % 2 ? 'half' : ''}`} style={{ left: x(i * 60) }} aria-hidden="true" />)}
+                {lane.placed.map((p) => {
+                  const top = cap + 5 + p.row * ROW + (ROW - PILL) / 2;
+                  const past = isToday ? toMin(p.time) < nowMin - 20 : p.w.date < board.today;
+                  const label = `${lane.name === 'Atraf' ? (p.w.kind === 'atraf1' ? 'Atraf 1' : 'Atraf 2') : lane.name.replace(/s$/, '')} ${p.time}, ${p.w.place}${p.w.flights.length ? ', ' + p.w.flights.join(' and ') : ''}, `
+                    + `${p.w.pax} pax, ${plural(p.w.vehicles.length, 'vehicle')}${p.drift !== undefined ? `, airline time ${span(p.drift)} ${p.drift > 0 ? 'later' : 'earlier'} than NKERP` : ''}`;
+                  return (
+                    <span key={p.w.key}>
+                      <span className="tick" style={{ left: p.x - 1, top: top - 4, height: PILL + 8 }} aria-hidden="true" />
+                      {p.old !== undefined && p.ghost === undefined && <span className="ghost-tick" style={{ left: p.old - 1, top: top - 4, height: PILL + 8 }} aria-hidden="true" />}
+                      {p.old !== undefined && p.ghost === undefined && p.old < p.left - 3 && <span className="thread" style={{ left: p.old + 1, width: p.left - p.old - 1, top: top + PILL / 2 - 1 }} aria-hidden="true" />}
+                      {p.ghost !== undefined && (
+                        <>
+                          <span className="ghost" style={{ left: p.ghost, top: top + 4, width: GHOST }} aria-hidden="true">{p.w.time}</span>
+                          {p.ghost < p.left
+                            ? <span className="thread" style={{ left: p.ghost + GHOST, width: p.left - p.ghost - GHOST, top: top + PILL / 2 - 1 }} aria-hidden="true" />
+                            : <span className="thread" style={{ left: p.left + p.width, width: p.ghost - p.left - p.width, top: top + PILL / 2 - 1 }} aria-hidden="true" />}
+                        </>
+                      )}
+                      <button className={`pill k-${p.w.kind} ${past ? 'past' : ''} ${p.drift !== undefined ? 'moved' : ''}`} style={{ left: p.left, top }}
+                        onClick={() => onPick(p.w)} aria-label={label} title={label}>
+                        <span className="clock">{p.time}</span><span className="pax">{p.w.pax}</span>
+                        {p.w.flights[0] && <span className="fl">{p.w.flights[0]}</span>}
+                        {p.drift !== undefined && <span className="drift">{driftText(p.drift)}</span>}
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+            {!waves.length && <div className="ribbon-empty">Nothing moves on this day in NKERP yet.</div>}
+            <span className="sunmark" style={{ left: x(sun.rise) }}>Sunrise {fromMin(sun.rise)}</span>
+            <span className="sunmark" style={{ left: x(sun.set) }}>Sunset {fromMin(sun.set)}</span>
+            {isToday && <span className="now" style={{ left: x(nowMin) }}><span>Now {now.slice(11, 16)}</span></span>}
+          </div>
         </div>
       </div>
     </section>

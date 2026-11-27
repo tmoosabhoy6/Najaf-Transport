@@ -1,33 +1,51 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { diffMin, flightKey, liveTime, plan } from '../shared/plan.ts';
+import { plan } from '../shared/plan.ts';
 import type { Edits, Kind, Wave } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
 import { BoardTab } from './Board.tsx';
 import { CarsTab } from './Cars.tsx';
+import { Icon, Mark, type IconName } from './icons.tsx';
+import { waveView } from './live.ts';
 import { PeopleDrawer, ZaereenTab } from './People.tsx';
 import { Ribbon } from './Ribbon.tsx';
 import { SettingsTab } from './Settings.tsx';
-import { ago, dayLong, dayParts, nowLocal, plural } from './util.ts';
+import { ago, dayParts } from './util.ts';
 import { VajbaTab } from './Vajba.tsx';
 
 type TabName = 'board' | 'zaereen' | 'cars' | 'vajba' | 'settings';
 export type EditFn = (type: string, key: string, value: unknown, extra?: Record<string, unknown>) => void;
 export type Derived = ReturnType<typeof plan>;
+export type Run = (p: Promise<Board>, done?: string) => Promise<boolean>;
+
+const TABS: { key: TabName; label: string; icon: IconName }[] = [
+  { key: 'board', label: 'Board', icon: 'board' },
+  { key: 'zaereen', label: 'Zaereen', icon: 'zaereen' },
+  { key: 'cars', label: 'Cars', icon: 'car' },
+  { key: 'vajba', label: 'Vajba', icon: 'vajba' },
+  { key: 'settings', label: 'Settings', icon: 'settings' },
+];
+const savedTab = (): TabName => {
+  try { const t = localStorage.getItem('tab') as TabName | null; return t && TABS.some((x) => x.key === t) ? t : 'board'; } catch { return 'board'; }
+};
 
 export default function App() {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabName>(() => (localStorage.getItem('tab') as TabName) || 'board');
+  const [tab, setTab] = useState<TabName>(savedTab);
   const [drawer, setDrawer] = useState<{ tourId: number; kind?: Kind } | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [showPast, setShowPast] = useState(false);
   const [, tickClock] = useState(0);
   const version = useRef(0);
+  const toastTimer = useRef(0);
 
   const say = useCallback((text: string, isError = false) => {
     setToast({ text, error: isError });
-    window.setTimeout(() => setToast(null), isError ? 6000 : 2600);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), isError ? 6000 : 2600);
   }, []);
 
   const load = useCallback(async () => {
@@ -55,7 +73,7 @@ export default function App() {
     api.edit(type, key, value, extra).then((b) => { version.current++; setBoard(b); }).catch((e) => { say(e.message, true); void load(); });
   }, [load, say]);
 
-  const run = useCallback(async (p: Promise<Board>, done?: string) => {
+  const run: Run = useCallback(async (p, done) => {
     version.current++;
     try { const b = await p; setBoard(b); if (done) say(done); return true; }
     catch (e) { say((e as Error).message, true); return false; }
@@ -68,13 +86,33 @@ export default function App() {
   };
 
   const derived = useMemo(() => (board ? plan({ legs: board.legs, tours: board.tours, edits: board.edits, settings: board.settings }) : null), [board]);
+  const dayTotals = useMemo(() => {
+    const t = new Map<string, { ins: number; outs: number }>();
+    for (const l of board?.legs ?? []) {
+      if (l.kind !== 'arrival' && l.kind !== 'departure') continue;
+      const d = t.get(l.date) ?? t.set(l.date, { ins: 0, outs: 0 }).get(l.date)!;
+      if (l.kind === 'arrival') d.ins += l.pax; else d.outs += l.pax;
+    }
+    return t;
+  }, [board?.legs]);
+
+  const toggle = useCallback((key: string) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; }), []);
 
   if (!board || !derived) {
     return (
-      <div className="wrap">
-        <header className="top"><div className="mark"><h1>Najaf Transport</h1></div></header>
-        {error ? <div className="empty">The board could not load: {error}. <button className="btn" onClick={load}>Try again</button></div> : <div className="skeleton" />}
-      </div>
+      <>
+        <header className="masthead">
+          <div className="wrap">
+            <div className="bar"><div className="brand"><Mark /><h1>Najaf Transport</h1></div></div>
+            {!error && <div className="skel" style={{ height: 250, marginBottom: 18 }} />}
+          </div>
+        </header>
+        <main className="wrap" aria-busy={!error}>
+          {error
+            ? <div className="empty" role="alert">The board could not load: {error}.<div><button className="btn primary" onClick={load}>Try again</button></div></div>
+            : <><div className="skel" style={{ height: 34, width: 'min(320px, 70%)', marginBottom: 14 }} /><div className="skel" style={{ height: 360 }} /></>}
+        </main>
+      </>
     );
   }
 
@@ -85,56 +123,73 @@ export default function App() {
   const waves = derived.waves.filter((w) => w.date === selected);
   const lastOk = board.sync.lastOk ?? board.sync.nkerpOk;
   const stale = !lastOk || Date.now() - lastOk > 4 * 60_000;
+  const busy = syncing || board.sync.running;
+  const carCount = board.cars.filter((c) => c.date >= today && c.status !== 'Cancelled' && c.status !== 'Done').length;
+  const counts: Partial<Record<TabName, number>> = { cars: carCount };
+
+  /** Bring one pick-up into view on the board, opened. */
+  const reveal = (w: Wave) => {
+    setTab('board');
+    if (w.date !== selected) setDay(w.date);
+    if (waveView(w, board).past) setShowPast(true);
+    setOpen((s) => new Set(s).add(w.key));
+    window.setTimeout(() => {
+      const el = document.getElementById('w-' + w.key);
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.classList.add('flash');
+      window.setTimeout(() => el.classList.remove('flash'), 1900);
+      el.querySelector<HTMLElement>('.mv-head')?.focus({ preventScroll: true });
+    }, 60);
+  };
+  const go = (k: TabName) => { setTab(k); window.scrollTo({ top: 0 }); };
+  const tabButtons = (withIcons: boolean) => TABS.map((t) => (
+    <button key={t.key} aria-current={tab === t.key ? 'page' : undefined} onClick={() => go(t.key)}>
+      {withIcons && <Icon name={t.icon} size={22} />}
+      {t.label}{counts[t.key] ? <span className="count" aria-label={`${counts[t.key]} open`}>{counts[t.key]}</span> : null}
+    </button>
+  ));
 
   return (
     <>
-      <div className="wrap">
-        <header className="top">
-          <div className="mark"><h1>Najaf Transport</h1><span>Arrivals, departures, Karbala and Atraf</span></div>
-          <span className={`pulse ${syncing || board.sync.running ? 'busy' : stale ? 'stale' : ''}`} title={board.sync.error || 'NKERP, flights and the Sheet'}>
-            <i />{syncing ? 'Syncing…' : stale ? `Last synced ${ago(lastOk)}` : `Synced ${ago(lastOk)}`}
-          </span>
-          <button className="btn" onClick={syncNow} disabled={syncing}>Sync now</button>
-          {board.sync.sheetUrl && <a className="btn" href={board.sync.sheetUrl} target="_blank" rel="noreferrer">Open the Sheet</a>}
-        </header>
+      <a className="skip" href="#main">Skip to {tab === 'board' ? 'the timetable' : 'the page'}</a>
+      <header className="masthead">
+        <div className="wrap">
+          <div className="bar">
+            <div className="brand"><Mark /><h1>Najaf Transport</h1></div>
+            <nav className="nav" aria-label="Sections">{tabButtons(false)}</nav>
+            <div className="sync">
+              <span className={`pulse ${busy ? 'busy' : stale ? 'stale' : ''}`} role="status" title={board.sync.error || 'NKERP, flights and the Sheet'}>
+                <i /><span>{syncing ? 'Syncing…' : stale ? `Last synced ${ago(lastOk)}` : `Synced ${ago(lastOk)}`}</span>
+              </span>
+              <button className="btn sky" onClick={syncNow} disabled={syncing} aria-label="Sync now"><Icon name="sync" className={syncing ? 'spin' : ''} /><span>Sync now</span></button>
+              {board.sync.sheetUrl && <a className="btn sky" href={board.sync.sheetUrl} target="_blank" rel="noreferrer" aria-label="Open the Sheet"><Icon name="sheet" /><span>Open the Sheet</span></a>}
+            </div>
+          </div>
 
-        <nav className="days" aria-label="Day">
-          {days.map((d) => {
-            const p = dayParts(d, today);
-            const ins = board.legs.filter((l) => l.date === d && l.kind === 'arrival').reduce((a, l) => a + l.pax, 0);
-            const outs = board.legs.filter((l) => l.date === d && l.kind === 'departure').reduce((a, l) => a + l.pax, 0);
-            return (
-              <button key={d} className="day" aria-pressed={d === selected} onClick={() => setDay(d)}>
-                <b>{p.name} <span style={{ fontWeight: 400 }}>{p.date}</span></b>
-                <small><em className="a" title="Arriving">in {ins}</em><em className="d" title="Leaving">out {outs}</em></small>
-              </button>
-            );
-          })}
-        </nav>
-
-        <Ribbon waves={waves} board={board} isToday={selected === today} onPick={(w) => {
-          setTab('board');
-          window.setTimeout(() => {
-            const el = document.getElementById('w-' + w.key);
-            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            el?.classList.add('flash');
-            window.setTimeout(() => el?.classList.remove('flash'), 1700);
-          }, 30);
-        }} />
-
-        <Summary waves={waves} board={board} day={selected} />
-        <Needs board={board} derived={derived} day={selected} onOpenTour={(tourId, kind) => setDrawer({ tourId, kind })} />
-
-        <div className="tabs" role="tablist">
-          {([['board', 'Board', waves.length], ['zaereen', 'Zaereen', null], ['cars', 'Cars', board.cars.filter((c) => c.date >= today && c.status !== 'Cancelled' && c.status !== 'Done').length],
-            ['vajba', 'Vajba', null], ['settings', 'Settings', null]] as [TabName, string, number | null][]).map(([k, label, n]) => (
-            <button key={k} role="tab" className="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
-              {label}{n ? <span className="count">{n}</span> : null}
-            </button>
-          ))}
+          {tab === 'board' && (
+            <>
+              <div className="days" role="group" aria-label="Day">
+                {days.map((d) => {
+                  const p = dayParts(d, today);
+                  const t = dayTotals.get(d) ?? { ins: 0, outs: 0 };
+                  return (
+                    <button key={d} className="day" aria-pressed={d === selected} onClick={() => setDay(d)}>
+                      <b>{p.name} <span>{p.date}</span></b>
+                      <small><span title="Arriving"><b>{t.ins}</b> in</span><span title="Leaving"><b>{t.outs}</b> out</span></small>
+                    </button>
+                  );
+                })}
+              </div>
+              <Ribbon waves={waves} board={board} date={selected} isToday={selected === today} onPick={reveal} />
+            </>
+          )}
         </div>
+      </header>
 
-        {tab === 'board' && <BoardTab board={board} derived={derived} waves={waves} edit={edit} openTour={(tourId, kind) => setDrawer({ tourId, kind })} />}
+      <main className="wrap" id="main" tabIndex={-1}>
+        {tab === 'board' && <BoardTab board={board} derived={derived} day={selected} waves={waves} edit={edit} openTour={(tourId, kind) => setDrawer({ tourId, kind })}
+          open={open} toggle={toggle} showPast={showPast} setShowPast={setShowPast} reveal={reveal} />}
         {tab === 'zaereen' && <ZaereenTab board={board} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'cars' && <CarsTab board={board} run={run} say={say} />}
         {tab === 'vajba' && <VajbaTab board={board} derived={derived} run={run} />}
@@ -143,73 +198,15 @@ export default function App() {
         <footer className="foot">
           <span>NKERP and NJF - 26 are read every minute; nothing is written back to either.</span>
           <span>Flight times from the airline schedule via Flightradar24.</span>
-          {board.sync.error && <span style={{ color: 'var(--alert)' }}>{board.sync.error}</span>}
+          {board.sync.error && <span className="err">{board.sync.error}</span>}
         </footer>
-      </div>
+      </main>
+
+      <nav className="tabbar" aria-label="Sections">{tabButtons(true)}</nav>
       {drawer && <PeopleDrawer board={board} derived={derived} tourId={drawer.tourId} kind={drawer.kind} edit={edit} run={run} onClose={() => setDrawer(null)} />}
-      {toast && <div className={`toast ${toast.error ? 'error' : ''}`} role="status">{toast.text}</div>}
+      {toast && <div className={`toast ${toast.error ? 'error' : ''}`} role={toast.error ? 'alert' : 'status'}>{toast.text}</div>}
     </>
   );
-}
-
-function Summary({ waves, board, day }: { waves: Wave[]; board: Board; day: string }) {
-  const pax = (k: Kind[]) => waves.filter((w) => k.includes(w.kind)).reduce((a, w) => a + w.pax, 0);
-  const flights = new Set(waves.filter((w) => w.kind === 'arrival').flatMap((w) => w.flights)).size;
-  const count = (t: string) => waves.reduce((a, w) => a + w.vehicles.filter((v) => v.type === t).length, 0);
-  const vajba = waves.reduce((a, w) => a + w.vajba, 0);
-  const priv = waves.reduce((a, w) => a + w.privatePax, 0);
-  const arr = pax(['arrival']), dep = pax(['departure']), kar = pax(['toKarbala', 'fromKarbala']), atr = pax(['atraf1', 'atraf2']);
-  if (!waves.length) return <section className="summary"><h2>{dayLong(day, board.today)}</h2><p>No movements in NKERP for this day yet.</p></section>;
-  const fleet = [count('bus') && plural(count('bus'), 'bus', 'buses'), count('coaster') && plural(count('coaster'), 'coaster'), count('car') && plural(count('car'), 'car')].filter(Boolean) as string[];
-  return (
-    <section className="summary">
-      <h2>{dayLong(day, board.today)}</h2>
-      <p>
-        {arr > 0 && <><b className="a">{arr}</b> zaereen arrive{flights ? ` on ${plural(flights, 'flight')}` : ''}</>}
-        {arr > 0 && dep > 0 && ' and '}
-        {dep > 0 && <><b className="d">{dep}</b> leave</>}
-        {(arr > 0 || dep > 0) && '. '}
-        {kar > 0 && <><b className="t">{kar}</b> move between Najaf and Karbala{atr ? ', ' : '. '}</>}
-        {atr > 0 && <><b className="z">{atr}</b> go on Atraf. </>}
-        {fleet.length > 0 && <>That takes {fleet.map((f, i) => <span key={f}>{i ? (i === fleet.length - 1 ? ' and ' : ', ') : ''}<b>{f.split(' ')[0]}</b> {f.split(' ').slice(1).join(' ')}</span>)}, with <b>{vajba}</b> vajba packets</>}
-        {priv > 0 && <>; {priv} travel privately</>}.
-      </p>
-    </section>
-  );
-}
-
-function Needs({ board, derived, day, onOpenTour }: { board: Board; derived: Derived; day: string; onOpenTour: (t: number, k?: Kind) => void }) {
-  const now = nowLocal();
-  const items: { key: string; alert?: boolean; num: string; text: React.ReactNode; action?: React.ReactNode }[] = [];
-  const seen = new Set<string>();
-  for (const l of board.legs) {
-    if (!l.flight || (l.date !== day && l.date !== board.today) || `${l.date}T${l.time}` < now.slice(0, 11) + '00:00') continue;
-    const f = board.flights[flightKey(l.flight, l.date, l.kind)];
-    const live = liveTime(f);
-    if (!live) continue;
-    const d = diffMin(`${l.date}T${l.time}`, live);
-    const k = flightKey(l.flight, l.date, l.kind);
-    if (Math.abs(d) < 15 || seen.has(k)) continue;
-    seen.add(k);
-    const tours = board.legs.filter((x) => x.flight && flightKey(x.flight, x.date, x.kind) === k);
-    items.push({ key: k, alert: true, num: `${d > 0 ? '+' : ''}${d}`,
-      text: <><b>{l.flight}</b> {l.kind === 'arrival' ? 'lands' : 'leaves'} at <b>{live.slice(11, 16)}</b>, not {l.time} as in NKERP ({dayParts(l.date, board.today).name.toLowerCase()}, {f?.status}). Tours {tours.map((t) => t.short).join(', ')}.</> });
-  }
-  const fresh = board.legs.filter((l) => l.date >= board.today && board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < 12 * 3600_000);
-  const byTour = new Map<string, typeof fresh>();
-  for (const l of fresh) (byTour.get(l.short) ?? byTour.set(l.short, []).get(l.short)!).push(l);
-  if (byTour.size && byTour.size <= 8) for (const [short, ls] of byTour) {
-    items.push({ key: 'n' + short, num: 'New', text: <>Tour <b>{short}</b> {ls[0].group} came into NKERP {ago(board.firstSeen[ls[0].key])}: {ls.map((l) => `${l.kind === 'atraf1' ? 'Atraf 1' : l.kind === 'atraf2' ? 'Atraf 2' : l.kind === 'toKarbala' ? 'to Karbala' : l.kind === 'fromKarbala' ? 'from Karbala' : l.kind} ${dayParts(l.date, board.today).name.toLowerCase()} ${l.time}`).join(', ')}.</>,
-      action: <button className="btn quiet" onClick={() => onOpenTour(ls[0].tourId)}>Zaereen</button> });
-  } else if (byTour.size > 8) items.push({ key: 'new', num: String(byTour.size), text: <>{byTour.size} tours came into NKERP in the last 12 hours. They are on the Board.</> });
-  const soon = derived.waves.filter((w) => w.date === board.today && `${w.date}T${w.time}` > now && diffMin(now, `${w.date}T${w.time}`) < 360)
-    .flatMap((w) => w.vehicles.filter((v) => !v.driver).map((v) => ({ w, v })));
-  if (soon.length) items.push({ key: 'drivers', num: String(soon.length), text: <>{plural(soon.length, 'vehicle')} in the next 6 hours {soon.length === 1 ? 'has' : 'have'} no driver yet.</> });
-  if (board.sync.error) items.unshift({ key: 'err', alert: true, num: '!', text: board.sync.error });
-  if (!items.length) return null;
-  return <section className="needs" aria-label="Needs you">{items.slice(0, 8).map((i) => (
-    <div key={i.key} className={`need ${i.alert ? 'alert' : ''}`}><span className="num">{i.num}</span><span>{i.text}</span>{i.action}</div>
-  ))}</section>;
 }
 
 function applyEdit(e: Edits, type: string, key: string, value: any, extra: Record<string, unknown>): Edits {
