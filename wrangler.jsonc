@@ -1,0 +1,16 @@
+{
+  // Najaf Transport: the web app (Vite build in dist/) + the API and the once-a-minute NKERP sync.
+  // Secrets (set with `wrangler secret put`, never committed): NKERP_LOGIN_ID, NKERP_PASSWORD, GOOGLE_SERVICE_ACCOUNT_JSON.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "najaf-transport",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-17",
+  // The web app is built into one self-contained HTML file (scripts/inline.mjs) and served by the Worker.
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": false }],
+  "durable_objects": { "bindings": [{ "name": "TRANSPORT", "class_name": "Transport" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Transport"] }],
+  "triggers": { "crons": ["* * * * *"] },
+  "limits": { "cpu_ms": 120000 },
+  "vars": { "SHEET_ID": "1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4" },
+  "observability": { "enabled": true }
+}
