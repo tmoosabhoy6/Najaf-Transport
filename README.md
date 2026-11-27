@@ -47,8 +47,12 @@ npm test
 npm run deploy
 ```
 
-`npm run deploy` builds the web app and runs `wrangler deploy` through `scripts/deploy.mjs`, which also works
-in a Claude Code cloud session. Pushing to GitHub does not deploy.
+**Every push to `main` deploys automatically** (Cloudflare Workers Builds, trigger "Deploy from main": `npm run build`,
+then `npx wrangler deploy`). Build logs are in the Cloudflare dashboard under Workers → najaf-transport → Deployments.
+
+`npm run deploy` deploys by hand from any checkout, through `scripts/deploy.mjs`, which also works in a Claude
+Code cloud session. Keep `package-lock.json` in step with `package.json` (run `npm install` after changing
+dependencies): the Cloudflare build uses `npm ci`.
 
 Credentials are Worker secrets, never in this repository: `NKERP_LOGIN_ID`, `NKERP_PASSWORD` and
 `GOOGLE_SERVICE_ACCOUNT_JSON` (the service account must be an editor of the Sheet). Set or change one with
