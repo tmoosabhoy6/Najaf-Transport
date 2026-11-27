@@ -374,7 +374,7 @@ main.wrap { padding-top: 28px; padding-bottom: 56px; }
 /* tours of a movement */
 .tours { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .tour {
-  display: grid; grid-template-columns: 50px minmax(0, 1fr) 36px 104px 104px auto 176px; gap: 6px 12px; align-items: center;
+  display: grid; grid-template-columns: 50px minmax(0, 1fr) 36px 98px 98px auto 164px; gap: 6px 12px; align-items: center;
   padding: 9px 12px; border-top: 1px solid var(--line); font-size: 14px;
 }
 .tour.head { border-top: 0; padding: 7px 12px; font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
@@ -392,10 +392,20 @@ main.wrap { padding-top: 28px; padding-bottom: 56px; }
 @container (max-width: 800px) {
   .tour.head { display: none; }
   .tour:nth-child(2) { border-top: 0; }
-  .tour { grid-template-columns: 50px minmax(0, 1fr) auto; }
-  .tour .n, .tour .place, .tour .zbtn { grid-column: 2 / -1; }
-  .tour .n { justify-content: space-between; }
+  .tour { grid-template-columns: 50px auto auto auto minmax(0, 1fr); row-gap: 8px; }
+  .tour .who { grid-column: 2 / 5; }
+  .tour .pax { grid-column: 5; }
+  .tour .n { grid-column: auto; gap: 8px; }
+  .tour .n:nth-of-type(4) { grid-column: 2; }
   .tour .n .lbl { display: inline; }
+  .tour .zbtn { margin-left: -4px; }
+}
+@container (max-width: 600px) {
+  .tour { grid-template-columns: 50px minmax(0, 1fr) auto; row-gap: 6px; }
+  .tour .who { grid-column: 2; }
+  .tour .pax { grid-column: 3; }
+  .tour .n, .tour .n:nth-of-type(4), .tour .place, .tour .zbtn { grid-column: 2 / -1; }
+  .tour .n { justify-content: space-between; }
   .tour .zbtn { justify-self: start; margin-left: -9px; }
 }
 
