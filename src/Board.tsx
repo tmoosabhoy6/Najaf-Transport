@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { capacity, diffMin, flightKey, liveTime } from '../shared/plan.ts';
 import { KIND_LABEL, VEHICLE_LABEL, type FlightStatus, type Kind, type Leg, type VehiclePlan, type VehicleType, type Wave } from '../shared/types.ts';
 import type { Board } from './api.ts';
@@ -386,9 +386,21 @@ function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { no
       ? <button key={i.key} className={cls} onClick={i.go} title={i.goLabel}>{body}<Icon name="chevron" size={16} className="go" /></button>
       : <div key={i.key} className={cls}>{body}</div>;
   };
+  // On a phone the panel folds to its heading line, with the marks in it, so the timetable starts high on the screen.
+  const phone = usePhone();
+  const [shut, setShut] = useState(true);
+  const folded = phone && shut && live.length > 0;
+  const head = <><h3>Needs you</h3><span className={`count ${live.length ? '' : 'zero'}`}>{live.length}</span></>;
   return (
-    <section className="panel">
-      <div className="panel-head"><h3>Needs you</h3><span className={`count ${live.length ? '' : 'zero'}`}>{live.length}</span></div>
+    <section className={`panel needs ${folded ? 'folded' : ''}`}>
+      {phone && live.length > 0
+        ? <button className="panel-head toggle" aria-expanded={!shut} aria-controls="needs-list" onClick={() => setShut(!shut)}>
+            {head}
+            {folded && <span className="marks" aria-hidden="true">{live.slice(0, 4).map((i) => <span key={i.key} className={`m ${i.tone}`}>{i.mark}</span>)}</span>}
+            <Icon name="chevron" size={18} className="fold" />
+          </button>
+        : <div className="panel-head">{head}</div>}
+      {!folded && <div id="needs-list">
       {!live.length && <div className="allclear"><Icon name="check" /><span>Nothing right now. Changed flight times, new tours and vehicles without a driver show up here.</span></div>}
       {live.slice(0, 8).map(line)}
       {live.length > 8 && <div className="need plain"><span className="mark">+{live.length - 8}</span><span className="txt">more, further down the board.</span></div>}
@@ -398,8 +410,21 @@ function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { no
           {earlier.map(line)}
         </details>
       )}
+      </div>}
     </section>
   );
+}
+
+function usePhone() {
+  const query = '(max-width: 720px)';
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setPhone(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return phone;
 }
 
 /** "today", "tomorrow" or "on Tue". */
