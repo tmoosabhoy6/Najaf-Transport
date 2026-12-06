@@ -75,7 +75,8 @@ dependencies): the Cloudflare build uses `npm ci`.
 Credentials are Worker secrets, never in this repository: `APP_SECRET` (encrypts kept NKERP logins; changing it
 means each NKERP login has to be typed once more) and, optionally, `APP_LOGINS` (`id:password:Name`, comma
 separated) and `GOOGLE_SERVICE_ACCOUNT_JSON` (for the Sheet; the service account must be an editor of it). Set or
-change one with `node scripts/deploy.mjs secret put APP_SECRET`.
+change one with `node scripts/deploy.mjs secret put APP_SECRET`, then run `npm run deploy`: the Durable Object only
+picks up a changed secret when the code is deployed again.
 
 Sign-in: users added in Settings → Users, then `APP_LOGINS`, then any NKERP user name and password (checked
 against NKERP, and kept encrypted for the once-a-minute sync). NJF - 26 is read through its share link.

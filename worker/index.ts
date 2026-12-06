@@ -155,6 +155,8 @@ export class Transport extends DurableObject<Env> {
     // an app user removed in Settings is signed out at once
     const u = this.users()[s.user.toLowerCase()];
     if (s.kind === 'user' && !u) return null;
+    // so is anyone whose APP_LOGINS entry was taken out
+    if (s.kind === 'app' && !(this.env.APP_LOGINS ?? '').split(',').some((e) => e.split(':')[0]?.trim().toLowerCase() === s.user.toLowerCase())) return null;
     return { ...s, admin: u ? u.admin : s.admin };
   }
 

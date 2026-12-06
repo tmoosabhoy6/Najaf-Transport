@@ -139,6 +139,7 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
   const shorts = [...new Set(legs.map((l) => l.short))];
   const hotelsOn = new Set(shorts.map((x) => board.edits.hotels?.[x] ?? ''));
   const counted = w.vehicles.reduce((a, x) => a + x.vajba, 0);
+  const hotelNames = [...hotelsOn].filter(Boolean).map((id) => { const h = s.hotels.find((x) => x.id === id); return h ? nameOf(h, lang) : id; });
 
   return (
     <article id={'w-' + w.key} className={cx('mv', `k-${w.kind}`, v.past && !isPast && 'past', isOpen && 'open')}>
@@ -162,6 +163,7 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
               {!isPast && w.flights.map((name) => <FlightTag key={name} name={name} f={board.flights[flightKey(name, w.date, w.kind)]} w={w} today={board.today} />)}
               {!w.vehicles.length && <span className="tag">{w.ownTransport ? t.own : t.noSeats}</span>}
               {!w.vajbaOn && <span className="tag quiet"><Icon name="vajba" size={15} /><s>{t.vajba}</s></span>}
+              {hotelNames.length > 0 && <span className="tag"><Icon name="hotel" size={15} />{hotelNames.slice(0, 2).join(', ')}{hotelNames.length > 2 ? ` +${hotelNames.length - 2}` : ''}</span>}
             </span>
           )}
         </span>

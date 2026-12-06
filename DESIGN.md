@@ -14,7 +14,7 @@ colors:
   brand-deep: "#143f29"
   ink: "#16231c"
   ink-2: "#44554b"
-  ink-3: "#66766d"
+  ink-3: "#5c6c63"
   ground: "#f6f8f7"
   surface: "#ffffff"
   surface-2: "#f3f8f5"
@@ -29,7 +29,7 @@ colors:
   cell-line: "#b9a254"
   danger: "#b3261e"
   ok: "#1d6f47"
-  wa: "#1f8f5f"
+  wa: "#1a7f54"
   arrival: "#1b6b68"
   departure: "#2f5194"
   karbala: "#5a45c2"
@@ -139,10 +139,10 @@ drivers and who travels. This is a working tool, so everything below the sky is 
 ### Secondary
 The four movements, each a fill that carries white text (lighter tones of the same hues mark the lanes on the green ribbon):
 - **Arrival** teal #1b6b68, **Departure** blue #2f5194, **Karbala transfers** violet #5a45c2, **Atraf** olive #5f6f17.
-- **WhatsApp** #1f8f5f: only on WhatsApp buttons and the send dialog. **Money** #7a5710: prices on vehicle cards.
+- **WhatsApp** #1a7f54: only on WhatsApp buttons and the send dialog. **Money** #7a5710: prices on vehicle cards.
 
 ### Neutral
-- **Ink** #16231c, #44554b, #66766d (all at least 4.5:1 on white); **ground** #f6f8f7; **surface** #ffffff; tint #f3f8f5; hairlines #dfe9e3; control borders #849a8d (3:1).
+- **Ink** #16231c, #44554b, #5c6c63 (all at least 4.5:1 on white and on the tint); **ground** #f6f8f7; **surface** #ffffff; tint #f3f8f5; hairlines #dfe9e3; control borders #849a8d (3:1).
 - **Accent** (desk green) for focus rings, quiet text buttons, "New", a pressed "Private" and the highlight on a row you jumped to; **danger** #b3261e for sync failures, cancelled flights and stock to order; **ok** #1d6f47.
 - **Cell** #fffbe8 with a #a88a2c border: anything typed straight into a row and saved as you leave it (drivers, steppers, stock counts).
 
