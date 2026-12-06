@@ -1,59 +1,97 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { plan } from '../shared/plan.ts';
-import type { Edits, Kind, Wave } from '../shared/types.ts';
-import { api, type Board } from './api.ts';
+import type { DayView, Edits, Kind, Me, Wave } from '../shared/types.ts';
+import { Accounts } from './Accounts.tsx';
+import { api, AuthError, whenSignedOut, type Board } from './api.ts';
 import { BoardTab } from './Board.tsx';
 import { CarsTab } from './Cars.tsx';
+import { DICTS, LangCtx, useT, type Lang } from './i18n.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
 import { waveView } from './live.ts';
+import { Band, Login } from './Login.tsx';
 import { PeopleDrawer, ZaereenTab } from './People.tsx';
 import { Ribbon } from './Ribbon.tsx';
+import { SearchTab } from './Search.tsx';
 import { SettingsTab } from './Settings.tsx';
-import { ago, dayParts } from './util.ts';
+import { addDays, ago, cx, dayLong, dayParts } from './util.ts';
 import { VajbaTab } from './Vajba.tsx';
+import { WhatsAppDialog } from './WhatsApp.tsx';
 
-type TabName = 'board' | 'zaereen' | 'cars' | 'vajba' | 'settings';
+type TabName = 'board' | 'search' | 'zaereen' | 'cars' | 'vajba' | 'accounts' | 'settings';
 export type EditFn = (type: string, key: string, value: unknown, extra?: Record<string, unknown>) => void;
 export type Derived = ReturnType<typeof plan>;
 export type Run = (p: Promise<Board>, done?: string) => Promise<boolean>;
+export type Say = (text: string, isError?: boolean) => void;
+/** Open a day on the board (today's window or a past day), optionally with one pick-up shown. */
+export type GoTo = (date: string, waveKey?: string) => void;
 
-const TABS: { key: TabName; label: string; icon: IconName }[] = [
-  { key: 'board', label: 'Board', icon: 'board' },
-  { key: 'zaereen', label: 'Zaereen', icon: 'zaereen' },
-  { key: 'cars', label: 'Cars', icon: 'car' },
-  { key: 'vajba', label: 'Vajba', icon: 'vajba' },
-  { key: 'settings', label: 'Settings', icon: 'settings' },
+const TABS: { key: TabName; icon: IconName }[] = [
+  { key: 'board', icon: 'board' }, { key: 'search', icon: 'search' }, { key: 'zaereen', icon: 'zaereen' }, { key: 'cars', icon: 'car' },
+  { key: 'vajba', icon: 'vajba' }, { key: 'accounts', icon: 'money' }, { key: 'settings', icon: 'settings' },
 ];
-const savedTab = (): TabName => {
-  try { const t = localStorage.getItem('tab') as TabName | null; return t && TABS.some((x) => x.key === t) ? t : 'board'; } catch { return 'board'; }
+const stored = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
+  try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : fallback; } catch { return fallback; }
 };
+const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };
 
 export default function App() {
+  const [lang, setLang] = useState<Lang>(() => stored('lang', ['en', 'ar'] as const, 'en'));
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.title = DICTS[lang].app;
+    keep('lang', lang);
+  }, [lang]);
+  useEffect(() => {
+    whenSignedOut(() => setMe(null));
+    api.session().then(setMe).catch(() => setMe(null));
+  }, []);
+  const ctx = useMemo(() => ({ lang, t: DICTS[lang], setLang }), [lang]);
+  return (
+    <LangCtx.Provider value={ctx}>
+      {me === undefined ? <div className="boot" aria-busy="true"><Mark size={56} /></div>
+        : me === null ? <Login onIn={setMe} />
+          : <Desk me={me} onOut={() => setMe(null)} />}
+    </LangCtx.Provider>
+  );
+}
+
+function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
+  const { t, lang, setLang } = useT();
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabName>(savedTab);
+  const [past, setPast] = useState<{ date: string; view: DayView | null; error?: string } | null>(null);
+  const [tab, setTab] = useState<TabName>(() => stored('tab', TABS.map((x) => x.key), 'board'));
   const [drawer, setDrawer] = useState<{ tourId: number; kind?: Kind } | null>(null);
+  const [wa, setWa] = useState<{ date: string; wave?: Wave } | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [showPast, setShowPast] = useState(false);
+  const [picker, setPicker] = useState(false);
   const [, tickClock] = useState(0);
   const version = useRef(0);
   const toastTimer = useRef(0);
 
-  const say = useCallback((text: string, isError = false) => {
-    setToast({ text, error: isError });
+  const say: Say = useCallback((text, isError = false) => {
+    setToast({ text: text === 'offline' ? t.offline : text, error: isError });
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), isError ? 6000 : 2600);
-  }, []);
+  }, [t]);
 
   const load = useCallback(async () => {
     const v = version.current;
     try {
       const b = await api.board();
       if (v === version.current) { setBoard(b); setError(null); }
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { if (!(e instanceof AuthError)) setError((e as Error).message); }
+  }, []);
+
+  const loadPast = useCallback(async (date: string) => {
+    try { const view = await api.day(date); setPast((p) => (p?.date === date ? { date, view } : p)); }
+    catch (e) { setPast((p) => (p?.date === date ? { date, view: null, error: (e as Error).message } : p)); }
   }, []);
 
   useEffect(() => {
@@ -64,14 +102,29 @@ export default function App() {
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(poll); clearInterval(clock); document.removeEventListener('visibilitychange', onVis); };
   }, [load]);
-  useEffect(() => { try { localStorage.setItem('tab', tab); } catch { /* private mode */ } }, [tab]);
+  useEffect(() => keep('tab', tab), [tab]);
+  // "/" opens search from anywhere (not while typing)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return;
+      e.preventDefault();
+      setTab('search');
+      window.setTimeout(() => document.getElementById('q')?.focus(), 30);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  /** Apply an edit at once (the planner runs here too), then save it; the Sheet follows within seconds. */
+  /** Apply an edit at once (the planner runs here too), then save it. */
   const edit: EditFn = useCallback((type, key, value, extra = {}) => {
     version.current++;
     setBoard((b) => (b ? { ...b, edits: applyEdit(b.edits, type, key, value, extra) } : b));
-    api.edit(type, key, value, extra).then((b) => { version.current++; setBoard(b); }).catch((e) => { say(e.message, true); void load(); });
-  }, [load, say]);
+    api.edit(type, key, value, extra).then((b) => {
+      version.current++; setBoard(b);
+      setPast((p) => { if (p) void loadPast(p.date); return p; });
+    }).catch((e) => { say(e.message, true); void load(); });
+  }, [load, loadPast, say]);
 
   const run: Run = useCallback(async (p, done) => {
     version.current++;
@@ -81,35 +134,36 @@ export default function App() {
 
   const syncNow = async () => {
     setSyncing(true);
-    await run(api.sync(), 'Synced with NKERP and the Sheet');
+    await run(api.sync(), t.syncedDone);
     setSyncing(false);
   };
+  const signOut = async () => { await api.logout().catch(() => null); onOut(); };
 
-  const derived = useMemo(() => (board ? plan({ legs: board.legs, tours: board.tours, edits: board.edits, settings: board.settings }) : null), [board]);
+  const live = useMemo(() => (board ? plan({ legs: board.legs, tours: board.tours, edits: board.edits, settings: board.settings }) : null), [board]);
   const dayTotals = useMemo(() => {
-    const t = new Map<string, { ins: number; outs: number }>();
+    const m = new Map<string, { ins: number; outs: number }>();
     for (const l of board?.legs ?? []) {
       if (l.kind !== 'arrival' && l.kind !== 'departure') continue;
-      const d = t.get(l.date) ?? t.set(l.date, { ins: 0, outs: 0 }).get(l.date)!;
+      const d = m.get(l.date) ?? m.set(l.date, { ins: 0, outs: 0 }).get(l.date)!;
       if (l.kind === 'arrival') d.ins += l.pax; else d.outs += l.pax;
     }
-    return t;
+    return m;
   }, [board?.legs]);
-
   const toggle = useCallback((key: string) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; }), []);
 
-  if (!board || !derived) {
+  if (!board || !live) {
     return (
       <>
         <header className="masthead">
           <div className="wrap">
-            <div className="bar"><div className="brand"><Mark /><h1>Najaf Transport</h1></div></div>
-            {!error && <div className="skel" style={{ height: 250, marginBottom: 18 }} />}
+            <div className="bar"><div className="brand"><Mark /><h1>{t.app}</h1></div></div>
+            {!error && <div className="skel dark" style={{ height: 250, marginBottom: 18 }} />}
           </div>
+          <Band dark height={14} />
         </header>
         <main className="wrap" aria-busy={!error}>
           {error
-            ? <div className="empty" role="alert">The board could not load: {error}.<div><button className="btn primary" onClick={load}>Try again</button></div></div>
+            ? <div className="empty" role="alert">{t.loadFail(error === 'offline' ? t.offline : error)}<div><button className="btn primary" onClick={load}>{t.tryAgain}</button></div></div>
             : <><div className="skel" style={{ height: 34, width: 'min(320px, 70%)', marginBottom: 14 }} /><div className="skel" style={{ height: 360 }} /></>}
         </main>
       </>
@@ -117,105 +171,215 @@ export default function App() {
   }
 
   const today = board.today;
-  const selected = day ?? today;
+  const yesterday = addDays(today, -1);
+  const pastMode = past !== null;
+  const selected = past?.date ?? day ?? today;
   const days = [...new Set(board.legs.map((l) => l.date))].filter((d) => d >= today).sort();
   if (!days.includes(today)) days.unshift(today);
-  const waves = derived.waves.filter((w) => w.date === selected);
+  if (day === yesterday) days.unshift(yesterday);
+  // a past day is planned on the server from its record; the board shows it like any other day
+  const view: Board = past?.view ? { ...board, legs: past.view.legs, tours: { ...past.view.tours, ...board.tours } } : board;
+  const derived: Derived = past?.view
+    ? { waves: past.view.waves, seatsByLeg: past.view.seatsByLeg, vehicleOfLeg: {}, vajbaByDate: {} }
+    : live;
+  const waves = pastMode ? (past?.view?.waves ?? []) : live.waves.filter((w) => w.date === selected);
   const lastOk = board.sync.lastOk ?? board.sync.nkerpOk;
   const stale = !lastOk || Date.now() - lastOk > 4 * 60_000;
   const busy = syncing || board.sync.running;
   const carCount = board.cars.filter((c) => c.date >= today && c.status !== 'Cancelled' && c.status !== 'Done').length;
   const counts: Partial<Record<TabName, number>> = { cars: carCount };
 
-  /** Bring one pick-up into view on the board, opened. */
-  const reveal = (w: Wave) => {
+  const openDay = (date: string) => {
+    setPicker(false);
     setTab('board');
-    if (w.date !== selected) setDay(w.date);
-    if (waveView(w, board).past) setShowPast(true);
-    setOpen((s) => new Set(s).add(w.key));
-    window.setTimeout(() => {
-      const el = document.getElementById('w-' + w.key);
-      if (!el) return;
+    if (date >= yesterday) { setPast(null); setDay(date); return; }
+    setPast({ date, view: null });
+    void loadPast(date);
+  };
+  const flash = (key: string) => {
+    setOpen((s) => new Set(s).add(key));
+    let tries = 0;
+    const find = () => {
+      const el = document.getElementById('w-' + key);
+      if (!el) { if (tries++ < 20) window.setTimeout(find, 100); return; }
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       el.classList.add('flash');
       window.setTimeout(() => el.classList.remove('flash'), 1900);
       el.querySelector<HTMLElement>('.mv-head')?.focus({ preventScroll: true });
-    }, 60);
+    };
+    window.setTimeout(find, 60);
+  };
+  /** Bring one pick-up into view on the board, opened. */
+  const reveal = (w: Wave) => {
+    setTab('board');
+    if (!pastMode && w.date !== selected) setDay(w.date);
+    if (!pastMode && waveView(w, board).past) setShowPast(true);
+    flash(w.key);
+  };
+  const goTo: GoTo = (date, waveKey) => {
+    openDay(date);
+    setShowPast(true);
+    if (waveKey) flash(waveKey);
   };
   const go = (k: TabName) => { setTab(k); window.scrollTo({ top: 0 }); };
-  const tabButtons = (withIcons: boolean) => TABS.map((t) => (
-    <button key={t.key} aria-current={tab === t.key ? 'page' : undefined} onClick={() => go(t.key)}>
-      {withIcons && <Icon name={t.icon} size={22} />}
-      {t.label}{counts[t.key] ? <span className="count" aria-label={`${counts[t.key]} open`}>{counts[t.key]}</span> : null}
+  const tabButtons = (withIcons: boolean) => TABS.map((x) => (
+    <button key={x.key} aria-current={tab === x.key ? 'page' : undefined} onClick={() => go(x.key)}>
+      {withIcons && <Icon name={x.icon} size={21} />}
+      <span>{t.tabs[x.key]}</span>{counts[x.key] ? <span className="count">{counts[x.key]}</span> : null}
     </button>
   ));
+  const pastLabel = past ? dayParts(past.date, today, lang) : null;
 
   return (
     <>
-      <a className="skip" href="#main">Skip to {tab === 'board' ? 'the timetable' : 'the page'}</a>
+      <a className="skip" href="#main">{t.skip}</a>
       <header className="masthead">
         <div className="wrap">
           <div className="bar">
-            <div className="brand"><Mark /><h1>Najaf Transport</h1></div>
-            <nav className="nav" aria-label="Sections">{tabButtons(false)}</nav>
+            <div className="brand"><Mark /><h1>{t.app}<small>{t.society}</small></h1></div>
+            <nav className="nav" aria-label={t.app}>{tabButtons(false)}</nav>
             <div className="sync">
-              <span className={`pulse ${busy ? 'busy' : stale ? 'stale' : ''}`} role="status" title={board.sync.error || 'NKERP, flights and the Sheet'}>
-                <i /><span>{syncing ? 'Syncing…' : stale ? `Last synced ${ago(lastOk)}` : `Synced ${ago(lastOk)}`}</span>
+              <span className={cx('pulse', busy ? 'busy' : stale && 'stale')} role="status" title={board.sync.error || 'NKERP, NJF - 26, flights'}>
+                <i /><span>{syncing ? t.syncing : stale ? t.lastSynced(ago(lastOk, lang)) : t.synced(ago(lastOk, lang))}</span>
               </span>
-              <button className="btn sky" onClick={syncNow} disabled={syncing} aria-label="Sync now"><Icon name="sync" className={syncing ? 'spin' : ''} /><span>Sync now</span></button>
-              {board.sync.sheetUrl && <a className="btn sky" href={board.sync.sheetUrl} target="_blank" rel="noreferrer" aria-label="Open the Sheet"><Icon name="sheet" /><span>Open the Sheet</span></a>}
+              <button className="btn sky icon-only-phone" onClick={syncNow} disabled={syncing} aria-label={t.syncNow} title={t.syncNow}><Icon name="sync" className={syncing ? 'spin' : ''} /><span>{t.syncNow}</span></button>
+              <button className="btn sky" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} aria-label={t.languageLabel} title={t.languageLabel}><Icon name="globe" /><span className="lang-word">{t.language}</span></button>
+              <details className="menu">
+                <summary className="btn sky" aria-label={me.name}><Icon name="user" /><span className="who">{me.name}</span></summary>
+                <div className="menu-pop">
+                  <div className="menu-who"><b>{me.name}</b><small dir="ltr">{me.user}</small></div>
+                  {board.sync.sheetUrl && <a className="menu-item" href={board.sync.sheetUrl} target="_blank" rel="noreferrer"><Icon name="sheet" />{t.openSheet}</a>}
+                  <button className="menu-item" onClick={signOut}><Icon name="logout" />{t.signOut}</button>
+                </div>
+              </details>
             </div>
           </div>
 
           {tab === 'board' && (
             <>
-              <div className="days" role="group" aria-label="Day">
+              <div className="days-row">
+                <div className="past-wrap">
+                  <button className={cx('day past-btn', pastMode && 'on')} aria-expanded={picker} aria-haspopup="dialog" onClick={() => setPicker(!picker)}>
+                    <b><Icon name="history" size={16} />{pastLabel ? pastLabel.weekday : t.pastDays}</b>
+                    <small>{pastLabel ? pastLabel.date : `${board.history.length + 1}`}</small>
+                  </button>
+                  {picker && <PastPicker board={board} selected={past?.date} onPick={openDay} onClose={() => setPicker(false)} />}
+                </div>
+                <div className="days" role="group" aria-label={t.pickDay}>
                 {days.map((d) => {
-                  const p = dayParts(d, today);
-                  const t = dayTotals.get(d) ?? { ins: 0, outs: 0 };
+                  const p = dayParts(d, today, lang);
+                  const x = dayTotals.get(d) ?? { ins: 0, outs: 0 };
                   return (
-                    <button key={d} className="day" aria-pressed={d === selected} onClick={() => setDay(d)}>
+                    <button key={d} className="day" aria-pressed={!pastMode && d === selected} onClick={() => openDay(d)}>
                       <b>{p.name} <span>{p.date}</span></b>
-                      <small><span title="Arriving"><b>{t.ins}</b> in</span><span title="Leaving"><b>{t.outs}</b> out</span></small>
+                      <small><span title={t.arriving}><b>{x.ins}</b> {t.in}</span><span title={t.leaving}><b>{x.outs}</b> {t.out}</span></small>
                     </button>
                   );
                 })}
+                </div>
               </div>
-              <Ribbon waves={waves} board={board} date={selected} isToday={selected === today} onPick={reveal} />
+              <Ribbon waves={waves} board={view} date={selected} isToday={!pastMode && selected === today} onPick={reveal} />
             </>
           )}
         </div>
+        <Band dark height={14} />
       </header>
 
       <main className="wrap" id="main" tabIndex={-1}>
-        {tab === 'board' && <BoardTab board={board} derived={derived} day={selected} waves={waves} edit={edit} openTour={(tourId, kind) => setDrawer({ tourId, kind })}
-          open={open} toggle={toggle} showPast={showPast} setShowPast={setShowPast} reveal={reveal} />}
+        {tab === 'board' && pastMode && (
+          <div className="past-banner" role="status">
+            <Icon name="history" />
+            <span>{t.pastBanner(dayLong(past!.date, today, lang))}{past?.view?.source === 'desk' && <span className="badge quiet">{t.fromDesk}</span>}</span>
+            <button className="btn small" onClick={() => openDay(today)}>{t.backToday}</button>
+          </div>
+        )}
+        {tab === 'board' && pastMode && !past?.view
+          ? (past?.error ? <div className="empty">{t.dayMissing}</div> : <div className="skel" style={{ height: 320, marginTop: 18 }} aria-label={t.loadingDay} />)
+          : tab === 'board' && <BoardTab board={view} derived={derived} day={selected} waves={waves} edit={edit} openTour={(tourId, kind) => setDrawer({ tourId, kind })}
+            open={open} toggle={toggle} showPast={showPast || pastMode} setShowPast={setShowPast} reveal={reveal} isPast={pastMode}
+            onWhatsApp={(date, wave) => setWa({ date, wave })} />}
+        {tab === 'search' && <SearchTab board={board} goTo={goTo} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'zaereen' && <ZaereenTab board={board} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'cars' && <CarsTab board={board} run={run} say={say} />}
-        {tab === 'vajba' && <VajbaTab board={board} derived={derived} run={run} />}
-        {tab === 'settings' && <SettingsTab board={board} run={run} />}
+        {tab === 'vajba' && <VajbaTab board={board} derived={live} run={run} />}
+        {tab === 'accounts' && <Accounts board={board} say={say} goTo={goTo} />}
+        {tab === 'settings' && <SettingsTab board={board} run={run} say={say} me={me} />}
 
         <footer className="foot">
-          <span>NKERP and NJF - 26 are read every minute; nothing is written back to either.</span>
-          <span>Flight times from the airline schedule via Flightradar24.</span>
+          <span>{t.foot1}</span>
+          <span>{t.foot2}</span>
           {board.sync.error && <span className="err">{board.sync.error}</span>}
         </footer>
       </main>
 
-      <nav className="tabbar" aria-label="Sections">{tabButtons(true)}</nav>
-      {drawer && <PeopleDrawer board={board} derived={derived} tourId={drawer.tourId} kind={drawer.kind} edit={edit} run={run} onClose={() => setDrawer(null)} />}
-      {toast && <div className={`toast ${toast.error ? 'error' : ''}`} role={toast.error ? 'alert' : 'status'}>{toast.text}</div>}
+      <nav className="tabbar" aria-label={t.app}>{tabButtons(true)}</nav>
+      {drawer && <PeopleDrawer board={board} derived={live} tourId={drawer.tourId} kind={drawer.kind} edit={edit} run={run} onClose={() => setDrawer(null)} />}
+      {wa && <WhatsAppDialog board={view} waves={wa.wave ? [wa.wave] : waves} date={wa.date} single={Boolean(wa.wave)} say={say} onClose={() => setWa(null)} />}
+      {toast && <div className={cx('toast', toast.error && 'error')} role={toast.error ? 'alert' : 'status'}>{toast.text}</div>}
     </>
+  );
+}
+
+/** The past days kept on the server, newest first, by month; and any date. */
+function PastPicker({ board, selected, onPick, onClose }: { board: Board; selected?: string; onPick: (d: string) => void; onClose: () => void }) {
+  const { t, lang } = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement!.contains(e.target as Node)) onClose(); };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('mousedown', away);
+    window.addEventListener('keydown', esc);
+    ref.current?.querySelector<HTMLElement>('button, input')?.focus();
+    return () => { document.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc); };
+  }, [onClose]);
+  const dates = [addDays(board.today, -1), ...board.history];
+  const months = new Map<string, string[]>();
+  for (const d of dates) (months.get(d.slice(0, 7)) ?? months.set(d.slice(0, 7), []).get(d.slice(0, 7))!).push(d);
+  const monthName = (m: string) => new Date(m + '-15T12:00:00Z').toLocaleDateString(lang === 'ar' ? 'ar-IQ-u-nu-latn' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return (
+    <div className="past-pop" role="dialog" aria-label={t.pastDays} ref={ref}>
+      <p className="past-help">{t.pastHelp}</p>
+      <label className="field"><span>{t.pickDay}</span>
+        <input type="date" max={board.today} onChange={(e) => e.target.value && onPick(e.target.value)} />
+      </label>
+      {!board.history.length && <p className="muted small">{t.noPast}</p>}
+      <div className="past-list">
+        {[...months].map(([m, ds]) => (
+          <div key={m}>
+            <h4>{monthName(m)}</h4>
+            <div className="past-days">
+              {ds.map((d) => {
+                const p = dayParts(d, board.today, lang);
+                return <button key={d} aria-pressed={d === selected} onClick={() => onPick(d)}><b>{d.slice(8)}</b><small>{p.weekday.slice(0, lang === 'ar' ? 6 : 3)}</small></button>;
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
 function applyEdit(e: Edits, type: string, key: string, value: any, extra: Record<string, unknown>): Edits {
   const next: Edits = structuredClone(e);
+  next.hotels ??= {};
   if (type === 'leg') next.legs[key] = { ...next.legs[key], ...value };
   if (type === 'person') next.people[key] = { ...next.people[key], ...value };
-  if (type === 'vehicle') next.vehicles[key] = { ...next.vehicles[key], ...value };
+  if (type === 'vehicle') {
+    const v = { ...next.vehicles[key], ...value };
+    for (const k of Object.keys(v)) if (v[k] === null || v[k] === '') delete v[k];
+    next.vehicles[key] = v;
+  }
   if (type === 'pin') { if (value) next.pins[key] = value; else delete next.pins[key]; }
-  if (type === 'wave') { if (value) next.waves[key] = value; else delete next.waves[key]; }
+  if (type === 'wave') {
+    if (!value) delete next.waves[key];
+    else {
+      const w = { ...next.waves[key], ...value };
+      for (const k of Object.keys(w)) if (w[k] === null || w[k] === undefined) delete w[k];
+      if (Object.keys(w).length) next.waves[key] = w; else delete next.waves[key];
+    }
+  }
+  if (type === 'hotel') for (const s of key.split(',')) { if (value) next.hotels[s] = value; else delete next.hotels[s]; }
   if (type === 'reset-wave') {
     delete next.waves[key];
     for (const k of Object.keys(next.vehicles)) if (k.startsWith(key + '#')) delete next.vehicles[k];

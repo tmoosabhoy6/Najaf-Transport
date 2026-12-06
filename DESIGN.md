@@ -1,60 +1,64 @@
 ---
 name: Najaf Transport
-description: The Najaf transport desk's live board. The top of the page is the day as a sky; under it, a timetable.
+description: The Najaf transport desk's live board. A dark green masthead carries the day; under it, on white, a timetable.
 colors:
-  sky: "#0c1233"
-  sky-2: "#141c47"
-  sky-day: "#22327a"
-  sky-glow: "#6b4a86"
-  sky-ink: "#eef1fb"
-  sky-ink-2: "#b9c1e0"
+  sky: "#0f3322"
+  sky-2: "#164430"
+  sky-day: "#1e5a3c"
+  sky-glow: "#2c7350"
+  sky-ink: "#f1f7f3"
+  sky-ink-2: "#b5cdbf"
   gold: "#f2b632"
   gold-deep: "#1f1602"
-  ink: "#111936"
-  ink-2: "#3f4866"
-  ink-3: "#5f6885"
-  ground: "#f0f2f8"
+  brand: "#1e5a3c"
+  brand-deep: "#143f29"
+  ink: "#16231c"
+  ink-2: "#44554b"
+  ink-3: "#66766d"
+  ground: "#f6f8f7"
   surface: "#ffffff"
-  surface-2: "#f5f6fb"
-  line: "#e1e5ef"
-  line-2: "#c3cadb"
-  field: "#8690ad"
-  accent: "#2b45c8"
+  surface-2: "#f3f8f5"
+  line: "#dfe9e3"
+  line-2: "#c9d9cf"
+  field: "#849a8d"
+  accent: "#1e5a3c"
   gold-ink: "#7a5500"
-  gold-soft: "#fff3d1"
-  cell: "#fffbe8"
-  cell-line: "#a88a2c"
+  gold-soft: "#fff4d6"
+  money: "#7a5710"
+  cell: "#fffcec"
+  cell-line: "#b9a254"
   danger: "#b3261e"
-  ok: "#1c7a4c"
-  arrival: "#0b7a75"
-  departure: "#a8324f"
+  ok: "#1d6f47"
+  wa: "#1f8f5f"
+  arrival: "#1b6b68"
+  departure: "#2f5194"
   karbala: "#5a45c2"
-  atraf: "#55731a"
+  atraf: "#5f6f17"
 typography:
   clock:
-    fontFamily: "Archivo, system-ui, sans-serif"
+    fontFamily: "Readex Pro, system-ui, sans-serif"
     fontSize: "30px"
     fontWeight: 700
     lineHeight: 1
     letterSpacing: "-0.005em"
   heading:
-    fontFamily: "Archivo, system-ui, sans-serif"
+    fontFamily: "Readex Pro, system-ui, sans-serif"
     fontSize: "28px"
     fontWeight: 700
     lineHeight: 1.1
     letterSpacing: "-0.02em"
   title:
-    fontFamily: "Archivo, system-ui, sans-serif"
+    fontFamily: "Readex Pro, system-ui, sans-serif"
     fontSize: "16.5px"
     fontWeight: 600
     lineHeight: 1.3
   body:
-    fontFamily: "Archivo, system-ui, sans-serif"
+    fontFamily: "Readex Pro, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.45
   small:
-    fontFamily: "Archivo, system-ui, sans-serif"
+    fontFamily: "Readex Pro, system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 500
     lineHeight: 1.35
@@ -78,8 +82,8 @@ components:
     height: "36px"
     padding: "0 13px"
   button-primary:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.surface}"
+    backgroundColor: "{colors.brand}"
+    textColor: "#ffffff"
     rounded: "{rounded.md}"
   chip:
     backgroundColor: "{colors.surface}"
@@ -107,7 +111,7 @@ components:
 
 ## Overview
 
-**Creative North Star: "The day is a sky"**
+**Creative North Star: "The day is a sky" (in the desk's green)**
 
 The Najaf transport desk of Faiz-e-Husaini (the incharge, a musaid and one team member, on laptops and on phones
 outside, in the sun and at 3 am) dispatches buses, coasters and cars for zaereen arriving, leaving, moving to and
@@ -119,25 +123,27 @@ sky is a timetable the desk is run from: one row per pick-up, read at a glance, 
 drivers and who travels. This is a working tool, so everything below the sky is quiet, aligned and familiar.
 
 **Key Characteristics:**
-- A full-bleed night-indigo masthead holds the navigation, the day strip and the ribbon; the page below is light.
+- A full-bleed dark green masthead (the Faiz-e-Husaini desk colour, with the arabesque band under it) holds the navigation, the day strip and the ribbon; the page below is white.
 - Gold means one of two things only: now, or an airline time that differs from NKERP.
 - A timetable with a strong time column; rows are closed until someone needs to change them.
 - Yellow cells are for typing, like the pale yellow input columns of the Sheet.
-- Light by default (phones in the sun); dark follows the device.
+- Light only, always (phones in the sun, printed sheets). There is no dark mode.
+- English and Arabic, the whole app; Arabic runs right to left, while times, IDs, flights and the ribbon stay left to right.
 
 ## Colors
 
 ### Primary
-- **Night indigo** (`sky` #0c1233, `sky-2` #141c47, `sky-day` #22327a, `sky-glow` #6b4a86): the masthead, the ribbon and the phone tab bar, the same in both themes. `sky-day` shades the daylight hours of the ribbon and `sky-glow` marks sunrise and sunset.
+- **Desk green** (`sky` #0f3322, `sky-2` #164430, `sky-day` #1e5a3c, `sky-glow` #2c7350): the masthead, the ribbon, the login and the phone tab bar. `brand` #1e5a3c is also the accent on the page: primary buttons, focus rings, selected items, the accounts ledger header.
 - **Dome gold** (`gold` #f2b632, text on it `gold-deep`; as text on the page `gold-ink` #7a5500 on `gold-soft`): the now-line, the "Now" rule in the timetable, drift badges (+35), changed-flight tags and marks, flight changes in the sync log, today's bar in Vajba. Nothing else.
 
 ### Secondary
-The four movements, each a fill that carries white text and a lighter text tone in dark mode:
-- **Arrival** turquoise #0b7a75, **Departure** pomegranate #a8324f, **Karbala transfers** violet #5a45c2, **Atraf** olive #55731a.
+The four movements, each a fill that carries white text (lighter tones of the same hues mark the lanes on the green ribbon):
+- **Arrival** teal #1b6b68, **Departure** blue #2f5194, **Karbala transfers** violet #5a45c2, **Atraf** olive #5f6f17.
+- **WhatsApp** #1f8f5f: only on WhatsApp buttons and the send dialog. **Money** #7a5710: prices on vehicle cards.
 
 ### Neutral
-- **Ink** #111936, #3f4866, #5f6885 (all at least 4.5:1 on the page); **ground** #f0f2f8; **surface** #ffffff; hairlines #e1e5ef; control borders #8690ad (3:1).
-- **Accent** #2b45c8 for focus rings, quiet text buttons, "New", a pressed "Private" and the highlight on a row you jumped to; **danger** #b3261e for sync failures, cancelled flights and stock to order; **ok** #1c7a4c.
+- **Ink** #16231c, #44554b, #66766d (all at least 4.5:1 on white); **ground** #f6f8f7; **surface** #ffffff; tint #f3f8f5; hairlines #dfe9e3; control borders #849a8d (3:1).
+- **Accent** (desk green) for focus rings, quiet text buttons, "New", a pressed "Private" and the highlight on a row you jumped to; **danger** #b3261e for sync failures, cancelled flights and stock to order; **ok** #1d6f47.
 - **Cell** #fffbe8 with a #a88a2c border: anything typed straight into a row and saved as you leave it (drivers, steppers, stock counts).
 
 ### Named Rules
@@ -145,14 +151,14 @@ The four movements, each a fill that carries white text and a lighter text tone 
 
 **The Yellow Cell Rule.** A pale yellow field is saved the moment you leave it and travels to the Sheet. Anything that waits for a Save or Add button (the Cars form, Settings, a new stock item) is a white box.
 
-**The Colour Is A Kind Rule.** Turquoise, pomegranate, violet and olive only ever mean the movement kind, and always sit beside its icon and name.
+**The Colour Is A Kind Rule.** Teal, blue, violet and olive only ever mean the movement kind, and always sit beside its icon and name.
 
 ## Typography
 
-**Font:** Archivo (variable width and weight), with system-ui as fallback. One family for everything.
+**Font:** Readex Pro (Latin and Arabic in one family, weights 300 to 700), with system-ui as fallback. One family for everything.
 
 ### Hierarchy
-- **Clock** (700, 30px, width 80%): the time column of the timetable; 22px for past rows, 15px in ribbon pills.
+- **Clock** (700, 30px): the time column of the timetable; 22px for past rows, 15px in ribbon pills.
 - **Heading** (700, 26 to 28px, -0.02em): the day ("Today, Saturday 28 Nov") and each section's title.
 - **Title** (600, 16.5px): a pick-up's kind and place; panel titles are 700 at 16 to 17px.
 - **Body** (400, 15px, 1.45): sentences, list rows; the day's summary sentence runs at 16px, max 64ch.

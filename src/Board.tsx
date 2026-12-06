@@ -1,33 +1,35 @@
 import { useEffect, useState } from 'react';
-import { capacity, diffMin, flightKey, liveTime } from '../shared/plan.ts';
-import { KIND_LABEL, VEHICLE_LABEL, type FlightStatus, type Kind, type Leg, type VehiclePlan, type VehicleType, type Wave } from '../shared/types.ts';
+import { placeName } from '../shared/messages.ts';
+import { capacity, diffMin, fleetTypes, flightKey, listPrice, liveTime, specOf } from '../shared/plan.ts';
+import type { FlightStatus, Kind, Leg, VehiclePlan, VehicleType, Wave } from '../shared/types.ts';
 import type { Board } from './api.ts';
 import type { Derived, EditFn } from './App.tsx';
+import { nameOf, useT } from './i18n.ts';
 import { Icon, kindIcon, vehicleIcon, type IconName } from './icons.tsx';
 import { NOTICE_MIN, SUSPECT_MIN, clockOn, span, waveView, type WaveView } from './live.ts';
-import { ago, dayLong, dayParts, nowLocal, plural, signed } from './util.ts';
+import { ago, cx, dayLong, dayParts, fmt, nowLocal, signed } from './util.ts';
 
-const FILTERS: { label: string; kinds: Kind[]; cls: string; icon: IconName }[] = [
-  { label: 'Arrivals', kinds: ['arrival'], cls: 'k-arrival', icon: 'arrival' },
-  { label: 'Departures', kinds: ['departure'], cls: 'k-departure', icon: 'departure' },
-  { label: 'Karbala', kinds: ['toKarbala', 'fromKarbala'], cls: 'k-toKarbala', icon: 'toKarbala' },
-  { label: 'Atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1', icon: 'atraf' },
+const FILTERS: { key: 'arrivals' | 'departures' | 'karbala' | 'atraf'; kinds: Kind[]; cls: string; icon: IconName }[] = [
+  { key: 'arrivals', kinds: ['arrival'], cls: 'k-arrival', icon: 'arrival' },
+  { key: 'departures', kinds: ['departure'], cls: 'k-departure', icon: 'departure' },
+  { key: 'karbala', kinds: ['toKarbala', 'fromKarbala'], cls: 'k-toKarbala', icon: 'toKarbala' },
+  { key: 'atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1', icon: 'atraf' },
 ];
 const NEW_MS = 12 * 3600_000;
-const TYPES: VehicleType[] = ['bus', 'coaster', 'car'];
-const VEHICLE_PLURAL: Record<VehicleType, string> = { bus: 'buses', coaster: 'coasters', car: 'cars' };
 
 export interface BoardProps {
   board: Board; derived: Derived; day: string; waves: Wave[]; edit: EditFn;
   openTour: (tourId: number, kind?: Kind) => void;
   open: Set<string>; toggle: (key: string) => void; showPast: boolean; setShowPast: (v: boolean) => void; reveal: (w: Wave) => void;
+  isPast?: boolean; onWhatsApp: (date: string, wave?: Wave) => void;
 }
 
 export function BoardTab(p: BoardProps) {
-  const { board, derived, day, waves, open, toggle, showPast, setShowPast } = p;
+  const { board, derived, day, waves, open, toggle, showPast, setShowPast, isPast } = p;
+  const { t } = useT();
   const [only, setOnly] = useState<number | null>(null);
   const now = nowLocal();
-  const isToday = day === board.today;
+  const isToday = day === board.today && !isPast;
   const legsByKey = new Map(board.legs.map((l) => [l.key, l]));
   const rows = (only === null ? waves : waves.filter((w) => FILTERS[only].kinds.includes(w.kind)))
     .map((w) => ({ w, v: waveView(w, board, now) }))
@@ -37,67 +39,71 @@ export function BoardTab(p: BoardProps) {
   const foldPast = past.length > 0 && ahead.length > 0;
   const row = (r: { w: Wave; v: WaveView }, next = false) => (
     <Movement key={r.w.key} w={r.w} v={r.v} next={next} isOpen={open.has(r.w.key)} onToggle={() => toggle(r.w.key)} board={board} derived={derived}
-      legs={r.w.legKeys.map((k) => legsByKey.get(k)!).filter(Boolean)}
-      siblings={derived.waves.filter((x) => x.date === r.w.date && x.kind === r.w.kind && x.key !== r.w.key)} edit={p.edit} openTour={p.openTour} now={now} />
+      legs={r.w.legKeys.map((k) => legsByKey.get(k)!).filter(Boolean)} isPast={isPast}
+      siblings={derived.waves.filter((x) => x.date === r.w.date && x.kind === r.w.kind && x.key !== r.w.key)} edit={p.edit} openTour={p.openTour} now={now}
+      onWhatsApp={() => p.onWhatsApp(r.w.date, r.w)} />
   );
 
   return (
-    <div className="board">
-      <Summary waves={waves} board={board} day={day} />
+    <div className={cx('board', isPast && 'is-past')}>
+      <Summary waves={waves} board={board} day={day} onWhatsApp={() => p.onWhatsApp(day)} />
       <div className="board-main">
-        {waves.length > 0 && <div className="filters" role="group" aria-label="Show">
-          <button className="chip" aria-pressed={only === null} onClick={() => setOnly(null)}>Everything <b>{waves.length}</b></button>
+        {waves.length > 0 && <div className="filters" role="group" aria-label={t.filters.everything}>
+          <button className="chip" aria-pressed={only === null} onClick={() => setOnly(null)}>{t.filters.everything} <b>{waves.length}</b></button>
           {FILTERS.map((f, i) => {
             const n = waves.filter((w) => f.kinds.includes(w.kind)).length;
             return (
-              <button key={f.label} className={`chip ${f.cls}`} aria-pressed={only === i} onClick={() => setOnly(only === i ? null : i)} disabled={!n}>
-                <Icon name={f.icon} size={16} />{f.label} <b>{n}</b>
+              <button key={f.key} className={`chip ${f.cls}`} aria-pressed={only === i} onClick={() => setOnly(only === i ? null : i)} disabled={!n}>
+                <Icon name={f.icon} size={16} />{t.filters[f.key]} <b>{n}</b>
               </button>
             );
           })}
         </div>}
         <div className="tt" style={waves.length ? undefined : { marginTop: 18 }}>
-          {!rows.length && <div className="empty">{waves.length ? 'No movements of this kind on this day.' : 'No movements to show. New tours appear here within a minute of being entered in NKERP.'}</div>}
+          {!rows.length && <div className="empty">{waves.length ? t.noKind : t.emptyDay}</div>}
           {foldPast && (
             <button className="earlier" aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>
-              Earlier today, {plural(past.length, 'movement')}<Icon name="chevron" size={16} />
+              {t.earlier(past.length)}<Icon name="chevron" size={16} />
             </button>
           )}
           {(!foldPast || showPast) && past.map((r) => row(r))}
-          {isToday && past.length > 0 && ahead.length > 0 && <div className="nowrule" role="separator" aria-label={`Now ${now.slice(11, 16)}`}><span>Now {now.slice(11, 16)}</span></div>}
+          {isToday && past.length > 0 && ahead.length > 0 && <div className="nowrule" role="separator"><span>{t.now(now.slice(11, 16))}</span></div>}
           {ahead.map((r, i) => row(r, isToday && i === 0))}
         </div>
       </div>
-      <aside className="board-side" aria-label="Needs you">
-        <Needs {...p} now={now} />
-      </aside>
+      {!isPast && (
+        <aside className="board-side" aria-label={t.needs}>
+          <Needs {...p} now={now} />
+        </aside>
+      )}
     </div>
   );
 }
 
 /* ---------------- the day in one sentence ---------------- */
 
-function Summary({ waves, board, day }: { waves: Wave[]; board: Board; day: string }) {
+function Summary({ waves, board, day, onWhatsApp }: { waves: Wave[]; board: Board; day: string; onWhatsApp: () => void }) {
+  const { t, lang } = useT();
   const pax = (k: Kind[]) => waves.filter((w) => k.includes(w.kind)).reduce((a, w) => a + w.pax, 0);
   const flights = new Set(waves.filter((w) => w.kind === 'arrival').flatMap((w) => w.flights)).size;
-  const count = (t: VehicleType) => waves.reduce((a, w) => a + w.vehicles.filter((v) => v.type === t).length, 0);
   const vajba = waves.reduce((a, w) => a + w.vajba, 0);
   const priv = waves.reduce((a, w) => a + w.privatePax, 0);
   const arr = pax(['arrival']), dep = pax(['departure']), kar = pax(['toKarbala', 'fromKarbala']), atr = pax(['atraf1', 'atraf2']);
-  const fleet = TYPES.filter((t) => count(t)).map((t) => [count(t), count(t) === 1 ? t : VEHICLE_PLURAL[t]] as const);
+  const byType = new Map<string, number>();
+  for (const w of waves) for (const v of w.vehicles) byType.set(v.type, (byType.get(v.type) ?? 0) + 1);
+  const fleet = [...byType].sort((a, b) => specOf(board.settings, b[0]).seats - specOf(board.settings, a[0]).seats);
+  const parts = [arr && t.summary.arrive(arr, flights), dep && t.summary.leave(dep), kar && t.summary.karbala(kar), atr && t.summary.atraf(atr)].filter(Boolean) as string[];
   return (
     <div className="day-head">
-      <h2>{dayLong(day, board.today)}</h2>
-      {!waves.length ? <p>No movements in NKERP for this day yet.</p> : (
+      <div className="day-title">
+        <h2>{dayLong(day, board.today, lang)}</h2>
+        {waves.length > 0 && <button className="btn wa" onClick={onWhatsApp}><Icon name="whatsapp" size={17} />{t.waDay}</button>}
+      </div>
+      {!waves.length ? <p>{t.dayNone}</p> : (
         <p>
-          {arr > 0 && <><b className="a">{arr}</b> zaereen arrive{flights ? ` on ${plural(flights, 'flight')}` : ''}</>}
-          {arr > 0 && dep > 0 && ' and '}
-          {dep > 0 && <><b className="d">{dep}</b> leave</>}
-          {(arr > 0 || dep > 0) && '. '}
-          {kar > 0 && <><b className="t">{kar}</b> move between Najaf and Karbala{atr ? ', ' : '. '}</>}
-          {atr > 0 && <><b className="z">{atr}</b> go on Atraf. </>}
-          {fleet.length > 0 && <>That takes {fleet.map(([n, name], i) => <span key={name}>{i ? (i === fleet.length - 1 ? ' and ' : ', ') : ''}<b>{n}</b> {name}</span>)}, with <b>{vajba}</b> vajba packets</>}
-          {priv > 0 && <>; {priv} travel privately</>}.
+          {parts.join(lang === 'ar' ? '، ' : ', ')}.{' '}
+          {fleet.length > 0 && <>{t.summary.takes} {fleet.map(([ty, n], i) => <span key={ty}>{i ? (i === fleet.length - 1 ? ` ${t.summary.and} ` : ', ') : ''}<span className="nowrap"><b>{n}</b> × {nameOf(specOf(board.settings, ty), lang)}</span></span>)}, {t.summary.with(vajba)}</>}
+          {priv > 0 && <>; {t.summary.priv(priv)}</>}.
         </p>
       )}
     </div>
@@ -106,115 +112,171 @@ function Summary({ waves, board, day }: { waves: Wave[]; board: Board; day: stri
 
 /* ---------------- one pick-up ---------------- */
 
-function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings, edit, openTour, now }: {
+function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings, edit, openTour, now, isPast, onWhatsApp }: {
   w: Wave; v: WaveView; next: boolean; isOpen: boolean; onToggle: () => void; board: Board; derived: Derived; legs: Leg[]; siblings: Wave[];
-  edit: EditFn; openTour: (tourId: number, kind?: Kind) => void; now: string;
+  edit: EditFn; openTour: (tourId: number, kind?: Kind) => void; now: string; isPast?: boolean; onWhatsApp: () => void;
 }) {
-  const count = (t: VehicleType) => w.vehicles.filter((x) => x.type === t).length;
-  const fixed = board.edits.waves[w.key]?.count;
-  const setCount = (t: VehicleType, n: number) => {
-    const base = fixed ?? { bus: count('bus'), coaster: count('coaster'), car: count('car') };
-    edit('wave', w.key, { count: { ...base, [t]: Math.max(0, n) } });
+  const { t, lang } = useT();
+  const s = board.settings;
+  const we = board.edits.waves[w.key] ?? {};
+  const counts = () => {
+    const c: Record<string, number> = {};
+    for (const x of w.vehicles) c[x.type] = (c[x.type] ?? 0) + 1;
+    return c;
   };
-  const where = w.kind === 'arrival' ? `at ${w.place}` : w.kind === 'departure' ? `from ${w.place}` : w.kind === 'toKarbala' ? 'from Najaf' : w.kind === 'fromKarbala' ? 'to Najaf' : w.place;
+  const setCount = (ty: VehicleType, n: number) => {
+    const base = we.count ?? counts();
+    edit('wave', w.key, { count: { ...base, [ty]: Math.max(0, n) } });
+  };
+  const shown = [...new Set([...fleetTypes(s).filter((ty) => s.fleet[ty].auto), ...w.vehicles.map((x) => x.type), ...Object.keys(we.count ?? {}).filter((k) => (we.count![k] ?? 0) > 0)])];
+  const addable = fleetTypes(s).filter((ty) => !shown.includes(ty));
+  const where = t.where[w.kind](placeName(w.place, lang));
   const groups = [...new Set(legs.map((l) => l.group))];
-  const isNew = legs.some((l) => board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < NEW_MS);
+  const isNew = !isPast && legs.some((l) => board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < NEW_MS);
   const soon = !v.past && diffMin(now, v.at) < 360;
   const noDriver = w.vehicles.filter((x) => !x.driver).length;
   const bodyId = 'b-' + w.key;
+  const shorts = [...new Set(legs.map((l) => l.short))];
+  const hotelsOn = new Set(shorts.map((x) => board.edits.hotels?.[x] ?? ''));
+  const counted = w.vehicles.reduce((a, x) => a + x.vajba, 0);
 
   return (
-    <article id={'w-' + w.key} className={`mv k-${w.kind} ${v.past ? 'past' : ''} ${isOpen ? 'open' : ''}`}>
+    <article id={'w-' + w.key} className={cx('mv', `k-${w.kind}`, v.past && !isPast && 'past', isOpen && 'open')}>
       <button className="mv-head" aria-expanded={isOpen} aria-controls={bodyId} onClick={onToggle}>
-        <span className="mv-time">
+        <span className="mv-time" dir="ltr">
           <span className="clock">{v.time}</span>
           {v.moved && <span className="was"><s>{w.time}</s><span className="badge">{signed(v.drift)}</span></span>}
-          {v.otherDay && <span className="when note">on {v.otherDay}</span>}
-          {v.pickup && <span className="when">{w.kind === 'departure' ? 'Leave Najaf' : 'Meet'} <b className="clock">{v.pickup}</b></span>}
-          {v.pickup && w.kind === 'departure' && v.pickup > v.time && <span className="when note">the night before</span>}
+          {v.otherDay && <span className="when note">{t.on(v.otherDay)}</span>}
+          {v.pickup && <span className="when">{w.kind === 'departure' ? t.leaveNajaf : t.meet} <b className="clock">{v.pickup}</b></span>}
+          {v.pickup && w.kind === 'departure' && v.pickup > v.time && <span className="when note">{t.nightBefore}</span>}
         </span>
         <span className="mv-main">
           <span className="mv-title">
             <Icon name={kindIcon(w.kind)} />
-            <span><span className="kind">{KIND_LABEL[w.kind]}</span> {where}{next && <> <span className="badge next">Next</span></>}{isNew && <> <span className="badge new">New</span></>}</span>
+            <span><span className="kind">{t.kind[w.kind]}</span> {where}{next && <> <span className="badge next">{t.next}</span></>}{isNew && <> <span className="badge new">{t.isNew}</span></>}</span>
           </span>
-          <span className="mv-sub">{w.flights.length ? `${w.flights.join(' and ')}, ` : ''}{plural(legs.length, 'tour')}: {groups.join(', ')}</span>
-          {!v.past && (
+          <span className="mv-sub">{w.flights.length ? <span dir="ltr">{w.flights.join(' · ')}</span> : null}{w.flights.length ? ' · ' : ''}{t.tours(legs.length)}: {groups.join(', ')}</span>
+          {(!v.past || isPast) && (
             <span className="mv-tags">
-              <VehicleTags w={w} soon={soon} noDriver={noDriver} />
-              {w.flights.map((name) => <FlightTag key={name} name={name} f={board.flights[flightKey(name, w.date, w.kind)]} w={w} today={board.today} />)}
-              {!w.vehicles.length && <span className="tag">{w.ownTransport ? 'Own transport' : 'No seats needed'}</span>}
+              <VehicleTags w={w} soon={soon && !isPast} noDriver={noDriver} board={board} />
+              {!isPast && w.flights.map((name) => <FlightTag key={name} name={name} f={board.flights[flightKey(name, w.date, w.kind)]} w={w} today={board.today} />)}
+              {!w.vehicles.length && <span className="tag">{w.ownTransport ? t.own : t.noSeats}</span>}
+              {!w.vajbaOn && <span className="tag quiet"><Icon name="vajba" size={15} /><s>{t.vajba}</s></span>}
             </span>
           )}
         </span>
-        <span className="mv-pax"><b>{w.pax}</b>pax</span>
+        <span className="mv-pax"><b>{w.pax}</b>{t.pax}</span>
         <Icon name="chevron" />
       </button>
 
       {isOpen && (
         <div className="mv-body" id={bodyId}>
           <div className="mv-facts">
-            <span><b>{w.seats}</b> seats needed</span>
-            {w.privatePax > 0 && <span><b>{w.privatePax}</b> private</span>}
-            {w.skipped > 0 && <span><b>{w.skipped}</b> not going</span>}
-            {w.ownTransport > 0 && <span><b>{w.ownTransport}</b> own transport</span>}
-            <span><b>{w.vajba}</b> vajba packets</span>
-            {v.past && w.flights.map((name) => <FlightTag key={name} name={name} f={board.flights[flightKey(name, w.date, w.kind)]} w={w} today={board.today} />)}
+            <span><b>{w.seats}</b> {t.seatsNeeded}</span>
+            {w.privatePax > 0 && <span><b>{w.privatePax}</b> {t.private}</span>}
+            {w.skipped > 0 && <span><b>{w.skipped}</b> {t.notGoing}</span>}
+            {w.ownTransport > 0 && <span><b>{w.ownTransport}</b> {t.ownTransport}</span>}
+            <span className="route-code" dir="ltr"><Icon name="route" size={15} />{w.route}</span>
+            {v.past && !isPast && w.flights.map((name) => <FlightTag key={name} name={name} f={board.flights[flightKey(name, w.date, w.kind)]} w={w} today={board.today} />)}
+            <span className="spacer" />
+            <button className="btn small wa" onClick={onWhatsApp}><Icon name="whatsapp" size={16} />{t.waWave}</button>
+          </div>
+
+          <div className="actions-row">
+            <div className="vajba-ctl" role="group" aria-label={t.vajbaOn}>
+              <label className="switch">
+                <input type="checkbox" checked={w.vajbaOn} onChange={(e) => edit('wave', w.key, { vajba: e.target.checked === s.vajbaKinds.includes(w.kind) ? null : e.target.checked })} />
+                <span className="switch-ui" aria-hidden="true" /><Icon name="vajba" size={16} />{t.vajbaOn}
+              </label>
+              {w.vajbaOn && (
+                <span className="vajba-n">
+                  <Stepper value={w.vajba} max={999} onChange={(n) => edit('wave', w.key, { vajbaCount: n })} label={t.vajbaCount} />
+                  {we.vajbaCount != null
+                    ? <button className="btn small quiet" onClick={() => edit('wave', w.key, { vajbaCount: null })}>{t.vajbaReset} ({counted})</button>
+                    : <small className="muted">{t.vajbaAuto}</small>}
+                </span>
+              )}
+            </div>
+            {s.hotels.length > 0 && legs.length > 1 && (
+              <label className="hotel-all"><Icon name="hotel" size={16} />{t.allHotel}
+                <select className="select" value={hotelsOn.size === 1 ? [...hotelsOn][0] : '~'} onChange={(e) => e.target.value !== '~' && edit('hotel', shorts.join(','), e.target.value || null)}>
+                  {hotelsOn.size > 1 && <option value="~">…</option>}
+                  <option value="">{t.noHotel}</option>
+                  {s.hotels.map((h) => <option key={h.id} value={h.id}>{nameOf(h, lang)}</option>)}
+                </select>
+              </label>
+            )}
           </div>
 
           <div className="sub-head">
-            <h4>Vehicles</h4>
+            <h4>{t.vehicles}</h4>
             <span className="spacer" />
             <span className="mix">
-              {TYPES.map((t) => (
-                <label key={t}>{VEHICLE_LABEL[t]}
-                  <Stepper value={count(t)} max={99} onChange={(n) => setCount(t, n)} label={`${VEHICLE_PLURAL[t]} for this pick-up`} />
+              {shown.map((ty) => (
+                <label key={ty}>{nameOf(specOf(s, ty), lang)}
+                  <Stepper value={w.vehicles.filter((x) => x.type === ty).length} max={99} onChange={(n) => setCount(ty, n)} label={nameOf(specOf(s, ty), lang)} />
                 </label>
               ))}
-              {w.manual && <button className="btn small quiet" onClick={() => edit('reset-wave', w.key, null, { legKeys: w.legKeys })}>Back to automatic</button>}
+              {addable.length > 0 && (
+                <select className="select add-vehicle" value="" aria-label={t.addVehicle} onChange={(e) => e.target.value && setCount(e.target.value, w.vehicles.filter((x) => x.type === e.target.value).length + 1)}>
+                  <option value="">+ {t.addVehicle}</option>
+                  {addable.map((ty) => <option key={ty} value={ty}>{nameOf(specOf(s, ty), lang)}</option>)}
+                </select>
+              )}
+              {w.manual && <button className="btn small quiet" onClick={() => edit('reset-wave', w.key, null, { legKeys: w.legKeys })}>{t.backAuto}</button>}
             </span>
           </div>
           {w.vehicles.length > 0
             ? <div className="vehicles">{w.vehicles.map((x) => <VehicleCard key={x.key} v={x} w={w} board={board} edit={edit} />)}</div>
-            : <div className="empty">{w.ownTransport ? 'NKERP says these tours arrange their own transport.' : 'No seats needed.'}</div>}
+            : <div className="empty">{w.ownTransport ? t.ownNkerp : t.noSeats}</div>}
 
-          <div className="sub-head" style={{ marginTop: 18 }}><h4>Tours</h4></div>
+          <div className="sub-head" style={{ marginTop: 18 }}><h4>{t.toursHead}</h4></div>
           <div className="tours">
-            <div className="tour head" aria-hidden="true"><span>Tour</span><span>Group and leader</span><span style={{ textAlign: 'right' }}>Pax</span><span>Private</span><span>Not going</span><span /><span>Travels in</span></div>
+            <div className="tour head" aria-hidden="true"><span>{t.colTour}</span><span>{t.colGroup}</span><span className="end">{t.colPax}</span><span>{t.colPrivate}</span><span>{t.colNotGoing}</span><span>{t.colHotel}</span><span /><span>{t.colIn}</span></div>
             {legs.map((l) => {
-              const s = derived.seatsByLeg[l.key];
+              const st = derived.seatsByLeg[l.key];
               const e = board.edits.legs[l.key] ?? {};
               const pin = board.edits.pins[l.key];
               const value = pin?.wave ? `w:${pin.wave}` : pin?.vehicle ? `v:${pin.vehicle}` : '';
-              const fresh = board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < NEW_MS;
+              const fresh = !isPast && board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < NEW_MS;
+              const hotel = board.edits.hotels?.[l.short] ?? '';
               return (
                 <div key={l.key} className="tour">
-                  <span className="id">{l.short}</span>
+                  <span className="id" dir="ltr">{l.short}</span>
                   <span className="who">
-                    <b><span className="t">{l.group}</span>{!l.transport && <span className="badge quiet">Own transport</span>}{fresh && <span className="badge new">New</span>}</b>
-                    <small>{l.leader}{l.time !== w.time ? `, ${l.time}` : ''}{l.flight && !w.flights.includes(l.flight) ? `, ${l.flight}` : ''}</small>
+                    <b><span className="t">{l.group}</span>{!l.transport && <span className="badge quiet">{t.own}</span>}{fresh && <span className="badge new">{t.isNew}</span>}</b>
+                    <small>{l.leader}{l.time !== w.time ? <>, <span dir="ltr">{l.time}</span></> : ''}{l.flight && !w.flights.includes(l.flight) ? <>, <span dir="ltr">{l.flight}</span></> : ''}</small>
                   </span>
-                  <span className="pax">{l.pax}<span className="sr"> pax</span></span>
-                  <span className="n"><span className="lbl">Private</span>
-                    {s.perPerson ? <span title="Counted from the ticks in the zaereen list"><span className="ro">{s.privatePax}</span> <small>from list</small></span>
-                      : <Stepper value={e.privatePax ?? 0} max={l.pax} onChange={(n) => edit('leg', l.key, { privatePax: n })} label={`Private for tour ${l.short}`} />}
+                  <span className="pax">{l.pax}<span className="sr"> {t.pax}</span></span>
+                  <span className="n"><span className="lbl">{t.colPrivate}</span>
+                    {st?.perPerson ? <span title={t.fromListHelp}><span className="ro">{st.privatePax}</span> <small>{t.fromList}</small></span>
+                      : <Stepper value={e.privatePax ?? st?.privatePax ?? 0} max={l.pax} onChange={(n) => edit('leg', l.key, { privatePax: n })} label={`${t.colPrivate} ${l.short}`} />}
                   </span>
-                  <span className="n"><span className="lbl">Not going</span>
-                    {s.perPerson ? <span title="Counted from the ticks in the zaereen list"><span className="ro">{s.skipped}</span> <small>from list</small></span>
-                      : <Stepper value={e.skipPax ?? 0} max={l.pax} onChange={(n) => edit('leg', l.key, { skipPax: n })} label={`Not going for tour ${l.short}`} />}
+                  <span className="n"><span className="lbl">{t.colNotGoing}</span>
+                    {st?.perPerson ? <span title={t.fromListHelp}><span className="ro">{st.skipped}</span> <small>{t.fromList}</small></span>
+                      : <Stepper value={e.skipPax ?? st?.skipped ?? 0} max={l.pax} onChange={(n) => edit('leg', l.key, { skipPax: n })} label={`${t.colNotGoing} ${l.short}`} />}
                   </span>
-                  <button className="btn small quiet zbtn" onClick={() => openTour(l.tourId, l.kind)}><Icon name="zaereen" size={16} />Zaereen</button>
+                  <span className="hotel"><span className="lbl">{t.colHotel}</span>
+                    {s.hotels.length ? (
+                      <select className="select" value={hotel} aria-label={`${t.hotel} ${l.short}`} onChange={(ev) => edit('hotel', l.short, ev.target.value || null)}>
+                        <option value="">{t.noHotel}</option>
+                        {s.hotels.map((h) => <option key={h.id} value={h.id}>{nameOf(h, lang)}</option>)}
+                        {hotel && !s.hotels.some((h) => h.id === hotel) && <option value={hotel}>{hotel}</option>}
+                      </select>
+                    ) : <span className="muted small">{t.addHotels}</span>}
+                  </span>
+                  <button className="btn small quiet zbtn" onClick={() => openTour(l.tourId, l.kind)}><Icon name="zaereen" size={16} />{t.zaereen}</button>
                   <span className="place">
                     {(siblings.length > 0 || w.vehicles.length > 1) ? (
-                      <select className="select" aria-label={`Where tour ${l.short} travels`} value={value} onChange={(ev) => {
+                      <select className="select" aria-label={`${t.colIn} ${l.short}`} value={value} onChange={(ev) => {
                         const val = ev.target.value;
                         edit('pin', l.key, val.startsWith('w:') ? { wave: val.slice(2) } : val.startsWith('v:') ? { vehicle: Number(val.slice(2)) } : null);
                       }}>
-                        <option value="">Placed automatically</option>
-                        {w.vehicles.length > 1 && <optgroup label="Put in">{w.vehicles.map((x) => <option key={x.n} value={`v:${x.n}`}>{VEHICLE_LABEL[x.type]} {x.n}</option>)}</optgroup>}
-                        {siblings.length > 0 && <optgroup label="Merge with">{siblings.map((x) => <option key={x.key} value={`w:${x.key}`}>{x.time} {x.flights[0] ?? x.place} ({x.pax} pax)</option>)}</optgroup>}
+                        <option value="">{t.placedAuto}</option>
+                        {w.vehicles.length > 1 && <optgroup label={t.putIn}>{w.vehicles.map((x) => <option key={x.n} value={`v:${x.n}`}>{nameOf(specOf(s, x.type), lang)} {x.n}</option>)}</optgroup>}
+                        {siblings.length > 0 && <optgroup label={t.mergeWith}>{siblings.map((x) => <option key={x.key} value={`w:${x.key}`}>{x.time} {x.flights[0] ?? placeName(x.place, lang)} ({x.pax} {t.pax})</option>)}</optgroup>}
                       </select>
-                    ) : <span className="muted" style={{ fontSize: 13 }}>{w.vehicles[0] ? `${VEHICLE_LABEL[w.vehicles[0].type]} 1` : ''}</span>}
+                    ) : <span className="muted small">{w.vehicles[0] ? `${nameOf(specOf(s, w.vehicles[0].type), lang)} 1` : ''}</span>}
                   </span>
                 </div>
               );
@@ -226,101 +288,144 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
   );
 }
 
-function VehicleTags({ w, soon, noDriver }: { w: Wave; soon: boolean; noDriver: number }) {
+function VehicleTags({ w, soon, noDriver, board }: { w: Wave; soon: boolean; noDriver: number; board: Board }) {
+  const { t, lang } = useT();
+  const s = board.settings;
   if (w.vehicles.length <= 3) {
     return <>{w.vehicles.map((x) => (
       <span key={x.key} className="tag">
-        <Icon name={vehicleIcon(x.type)} size={16} />
-        <span><b>{VEHICLE_LABEL[x.type]}</b> {x.seated}/{x.allotted} <span className={x.driver ? '' : `nodriver ${soon ? 'soon' : ''}`}>{x.driver || 'no driver'}</span></span>
+        <Icon name={vehicleIcon(x.type, s)} size={16} />
+        <span><b>{nameOf(specOf(s, x.type), lang)}</b> {x.allotted ? `${x.seated}/${x.allotted}` : t.luggageOnly} <span className={x.driver ? '' : cx('nodriver', soon && 'soon')}>{x.driver || t.noDriver}</span></span>
       </span>
     ))}</>;
   }
+  const types = [...new Set(w.vehicles.map((x) => x.type))];
   return (
     <>
-      {TYPES.map((t) => {
-        const vs = w.vehicles.filter((x) => x.type === t);
-        if (!vs.length) return null;
+      {types.map((ty) => {
+        const vs = w.vehicles.filter((x) => x.type === ty);
         return (
-          <span key={t} className="tag">
-            <Icon name={vehicleIcon(t)} size={16} /><span><b>{vs.length} {vs.length === 1 ? t : VEHICLE_PLURAL[t]}</b> {vs.reduce((a, x) => a + x.seated, 0)}/{vs.reduce((a, x) => a + x.allotted, 0)}</span>
+          <span key={ty} className="tag">
+            <Icon name={vehicleIcon(ty, s)} size={16} /><span><b>{vs.length} × {nameOf(specOf(s, ty), lang)}</b> {vs.reduce((a, x) => a + x.seated, 0)}/{vs.reduce((a, x) => a + x.allotted, 0)}</span>
           </span>
         );
       })}
-      {noDriver > 0 && <span className="tag"><Icon name="driver" size={16} /><span className={`nodriver ${soon ? 'soon' : ''}`}>{noDriver === w.vehicles.length ? 'no drivers' : `${noDriver} without a driver`}</span></span>}
+      {noDriver > 0 && <span className="tag"><Icon name="driver" size={16} /><span className={cx('nodriver', soon && 'soon')}>{noDriver === w.vehicles.length ? t.noDrivers : t.withoutDriver(noDriver)}</span></span>}
     </>
   );
 }
 
 function FlightTag({ name, f, w, today }: { name: string; f?: FlightStatus; w: Wave; today: string }) {
+  const { t } = useT();
   if (!f) return null;
-  if (f.error) return <span className="tag" title={f.route}>{name}: {f.error.toLowerCase()}</span>;
-  const t = liveTime(f);
-  if (!t) return null;
-  const d = diffMin(f.nkerp, t);
+  if (f.error) return <span className="tag" title={f.route} dir="ltr">{name}: {f.error.toLowerCase()}</span>;
+  const live = liveTime(f);
+  if (!live) return null;
+  const d = diffMin(f.nkerp, live);
   const status = f.status ?? '';
   const bad = /cancel|divert/i.test(status);
   const suspect = Math.abs(d) >= SUSPECT_MIN;
   const settled = /landed|cancel|divert/i.test(status);
   return (
-    <span className={`tag ${bad ? 'bad' : suspect || Math.abs(d) >= NOTICE_MIN ? 'warn' : ''}`} title={f.route}>
+    <span className={cx('tag', bad ? 'bad' : (suspect || Math.abs(d) >= NOTICE_MIN) && 'warn')} title={f.route}>
       <Icon name={w.kind === 'arrival' ? 'arrival' : 'departure'} size={16} />
       <span>
-        <b>{name}</b> {settled ? status : <>{f.actual ? 'actual' : f.estimated ? 'estimated' : 'airline'} {clockOn(t, w.date, today)}</>}
-        {suspect ? <>, {span(d)} from NKERP: check the flight</> : d !== 0 && <>, {span(d)} {d > 0 ? 'later' : 'earlier'}</>}
+        <b dir="ltr">{name}</b> {settled ? status : <>{f.actual ? t.flightActual : f.estimated ? t.flightEst : t.flightAirline} <span dir="ltr">{clockOn(live, w.date, today)}</span></>}
+        {suspect ? <>, {span(d)} {t.checkFlight}</> : d !== 0 && <>, {span(d)} {d > 0 ? t.later : t.earlierW}</>}
       </span>
     </span>
   );
 }
 
 function VehicleCard({ v, w, board, edit }: { v: VehiclePlan; w: Wave; board: Board; edit: EditFn }) {
-  const full = capacity(v.type, w.kind, board.settings);
+  const { t, lang } = useT();
+  const s = board.settings;
+  const spec = specOf(s, v.type);
+  const full = capacity(v.type, w.kind, s);
   const [driver, setDriver] = useState(v.driver ?? '');
   const [phone, setPhone] = useState(v.driverPhone ?? '');
-  const name = `${VEHICLE_LABEL[v.type]} ${v.n}`;
+  const [price, setPrice] = useState(v.price != null ? String(v.price) : '');
+  const [voucher, setVoucher] = useState(v.voucher ?? '');
+  useEffect(() => { setDriver(v.driver ?? ''); setPhone(v.driverPhone ?? ''); }, [v.driver, v.driverPhone]);
+  useEffect(() => { setPrice(v.price != null ? String(v.price) : ''); setVoucher(v.voucher ?? ''); }, [v.price, v.voucher]);
+  const name = `${nameOf(spec, lang)} ${v.n}`;
   const bags = Math.max(0, v.seats - v.allotted);
+  const route = v.route || w.route;
+  const listed = listPrice(s, route, v.type);
+  const listId = `drv-${v.key}`;
+  const saveDriver = () => {
+    if (driver === (v.driver ?? '') && phone === (v.driverPhone ?? '')) return;
+    const known = s.drivers.find((d) => d.name === driver || d.ar === driver);
+    const ph = known?.phone && (!phone || phone === v.driverPhone) ? known.phone : phone;
+    if (ph !== phone) setPhone(ph);
+    edit('vehicle', v.key, { driver, driverPhone: ph });
+  };
+  const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur();
   return (
-    <div className={`veh ${v.manual ? 'manual' : ''}`}>
+    <div className={cx('veh', v.manual && 'manual')}>
       <div className="veh-top">
-        <Icon name={vehicleIcon(v.type)} size={20} />
+        <Icon name={vehicleIcon(v.type, s)} size={20} />
         <b>{name}</b>
-        <span className="right"><b>{v.vajba}</b> vajba</span>
+        <span className="right"><b>{v.vajba}</b> {t.vajba}</span>
       </div>
-      <div className="meter" role="img" aria-label={`${v.seated} of ${v.allotted} seats used${bags ? `, ${bags} kept for luggage` : ''}`}>
+      <div className="meter" role="img" aria-label={t.seatsTaken(v.seated, v.allotted, bags)}>
         <i className="on" style={{ width: `${(v.seated / Math.max(1, v.seats)) * 100}%` }} />
-        {bags > 0 && <i className="bag" style={{ width: `${(bags / v.seats) * 100}%` }} />}
+        {bags > 0 && <i className="bag" style={{ width: `${(bags / Math.max(1, v.seats)) * 100}%` }} />}
       </div>
-      <div className="veh-seats"><span><b>{v.seated}</b> of {v.allotted} seats taken{bags ? `, ${bags} kept for luggage` : ''}</span></div>
+      <div className="veh-seats"><span>{v.seats ? t.seatsTaken(v.seated, v.allotted, bags) : t.luggageOnly}</span></div>
       <div className="veh-ctl">
-        <label>Type
+        <label>{t.type}
           <select className="select" value={v.type} onChange={(e) => edit('vehicle', v.key, { type: e.target.value, allotted: null })}>
-            {TYPES.map((t) => <option key={t} value={t}>{VEHICLE_LABEL[t]}</option>)}
+            {fleetTypes(s).map((ty) => <option key={ty} value={ty}>{nameOf(specOf(s, ty), lang)}</option>)}
+            {!s.fleet[v.type] && <option value={v.type}>{v.type}</option>}
           </select>
         </label>
-        <span className="lab">Seats for zaereen
-          <Stepper value={v.allotted} min={0} max={v.seats} onChange={(n) => edit('vehicle', v.key, { allotted: n })} label={`Seats for zaereen in ${name}`} />
+        <span className="lab">{t.seatsFor}
+          <Stepper value={v.allotted} min={0} max={v.seats} onChange={(n) => edit('vehicle', v.key, { allotted: n })} label={`${t.seatsFor} ${name}`} />
         </span>
       </div>
       {v.allotted !== full && (
-        <div className="veh-note"><span>Usually {full} on this trip</span>
-          <button className="btn small quiet" onClick={() => edit('vehicle', v.key, { allotted: null })}>Reset</button></div>
+        <div className="veh-note"><span>{t.usually(full)}</span>
+          <button className="btn small quiet" onClick={() => edit('vehicle', v.key, { allotted: null })}>{t.reset}</button></div>
       )}
-      {v.loads.length > 0 && <div className="loads">{v.loads.map((x) => <span key={x.legKey} className="load"><b>{x.short}</b> {x.group} {x.count}</span>)}</div>}
+      {v.loads.length > 0 && <div className="loads">{v.loads.map((x) => <span key={x.legKey} className="load"><b dir="ltr">{x.short}</b> {x.group} {x.count}</span>)}</div>}
       <div className="veh-driver">
-        <input className="cell" placeholder="Driver" value={driver} onChange={(e) => setDriver(e.target.value)} onBlur={() => driver !== (v.driver ?? '') && edit('vehicle', v.key, { driver })}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} aria-label={`Driver of ${name}`} autoComplete="off" />
-        <input className="cell" placeholder="Phone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => phone !== (v.driverPhone ?? '') && edit('vehicle', v.key, { driverPhone: phone })}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} aria-label={`Phone of the driver of ${name}`} autoComplete="off" />
+        <input className="cell" placeholder={t.driver} value={driver} list={s.drivers.length ? listId : undefined} onChange={(e) => setDriver(e.target.value)} onBlur={saveDriver}
+          onKeyDown={blurOnEnter} aria-label={`${t.driver} ${name}`} autoComplete="off" />
+        <input className="cell" placeholder={t.phone} inputMode="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={saveDriver}
+          onKeyDown={blurOnEnter} aria-label={`${t.phone} ${name}`} autoComplete="off" />
+        {s.drivers.length > 0 && <datalist id={listId}>{s.drivers.map((d) => <option key={d.id} value={nameOf(d, lang)}>{[d.car, d.phone].filter(Boolean).join(' · ')}</option>)}</datalist>}
       </div>
+      <details className="veh-acc" open={Boolean(v.price != null || v.voucher)}>
+        <summary><Icon name="money" size={15} />{t.accountsFields}<span className="acc-peek" dir="ltr">{route} · {v.price != null ? fmt(v.price) : listed ? fmt(listed) : '—'}{v.voucher ? ` · #${v.voucher}` : ''}</span></summary>
+        <div className="veh-acc-body">
+          <label>{t.price}
+            <input className="cell" inputMode="numeric" dir="ltr" value={price} placeholder={listed ? fmt(listed) : t.noListPrice} onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ''))}
+              onBlur={() => price !== (v.price != null ? String(v.price) : '') && edit('vehicle', v.key, { price: price ? Number(price) : null })} onKeyDown={blurOnEnter} />
+          </label>
+          <label>{t.voucher}
+            <input className="cell" dir="ltr" value={voucher} onChange={(e) => setVoucher(e.target.value)} onBlur={() => voucher !== (v.voucher ?? '') && edit('vehicle', v.key, { voucher })} onKeyDown={blurOnEnter} />
+          </label>
+          <label>{t.route}
+            <select className="select" value={v.route ?? ''} onChange={(e) => edit('vehicle', v.key, { route: e.target.value || null })}>
+              <option value="">{w.route}</option>
+              {s.routes.filter((r) => r.code !== w.route).map((r) => <option key={r.code} value={r.code}>{r.code}</option>)}
+            </select>
+          </label>
+          {(spec.nida || v.nida) ? <label className="check"><input type="checkbox" checked={Boolean(v.nida)} onChange={(e) => edit('vehicle', v.key, { nida: e.target.checked || null })} />{t.nida}{spec.nida ? ` (${fmt(spec.nida)})` : ''}</label> : null}
+        </div>
+      </details>
     </div>
   );
 }
 
 export function Stepper({ value, min = 0, max, onChange, label }: { value: number; min?: number; max: number; onChange: (n: number) => void; label: string }) {
+  const { t } = useT();
   return (
-    <span className="stepper" role="group" aria-label={label}>
-      <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label="One less"><Icon name="minus" size={16} /></button>
+    <span className="stepper" role="group" aria-label={label} dir="ltr">
+      <button type="button" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label={t.oneLess}><Icon name="minus" size={16} /></button>
       <output aria-live="polite">{value}</output>
-      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="One more"><Icon name="plus" size={16} /></button>
+      <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label={t.oneMore}><Icon name="plus" size={16} /></button>
     </span>
   );
 }
@@ -330,12 +435,17 @@ export function Stepper({ value, min = 0, max, onChange, label }: { value: numbe
 interface Item { key: string; tone: 'warn' | 'bad' | 'info' | 'plain'; mark: string; text: React.ReactNode; go?: () => void; goLabel?: string; earlier?: boolean }
 
 function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { now: string }) {
+  const { t, lang } = useT();
   const items: Item[] = [];
   const seen = new Set<string>();
   const dayStart = now.slice(0, 11) + '00:00';
   const goTo = (w?: Wave) => (w ? () => reveal(w) : undefined);
+  const onDay = (date: string) => {
+    const p = dayParts(date, board.today, lang);
+    return p.name === p.weekday ? t.on(p.name) : date === board.today ? t.today : t.tomorrow;
+  };
 
-  if (board.sync.error) items.push({ key: 'err', tone: 'bad', mark: 'Sync', text: <>{board.sync.error}</> });
+  if (board.sync.error) items.push({ key: 'err', tone: 'bad', mark: t.sync, text: <>{board.sync.error}</> });
 
   for (const l of board.legs) {
     if (!l.flight || (l.date !== day && l.date !== board.today) || `${l.date}T${l.time}` < dayStart) continue;
@@ -349,38 +459,36 @@ function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { no
     seen.add(k);
     const tours = board.legs.filter((x) => x.flight && flightKey(x.flight, x.date, x.kind) === k);
     const wave = derived.waves.find((x) => x.legKeys.includes(l.key));
-    const dayName = onDay(l.date, board.today);
     const suspect = Math.abs(d) >= SUSPECT_MIN;
-    const verb = l.kind === 'arrival' ? 'lands' : 'leaves';
+    const liveTxt = clockOn(live, l.date, board.today);
     items.push({
-      key: k, tone: 'warn', mark: suspect ? 'Check' : signed(d), earlier: (live > nkerp ? live : nkerp) < shift(now, -90),
-      text: suspect
-        ? <><b>{l.flight}</b>: the airline shows <b>{clockOn(live, l.date, board.today)}</b>, NKERP has {l.time} {dayName}. That is {span(d)} apart, so the flight number or time in NKERP may be wrong.<small>Tours {tours.map((t) => t.short).join(', ')}</small></>
-        : <><b>{l.flight}</b> {verb} at <b>{clockOn(live, l.date, board.today)}</b> {dayName}, not {l.time} as in NKERP.<small>{f?.status ? `${f.status}. ` : ''}Tours {tours.map((t) => t.short).join(', ')}</small></>,
-      go: goTo(wave), goLabel: 'Show on the board',
+      key: k, tone: 'warn', mark: suspect ? t.check : signed(d), earlier: (live > nkerp ? live : nkerp) < shift(now, -90),
+      text: <>{suspect ? t.flightSuspect(l.flight, liveTxt, l.time, onDay(l.date), span(d)) : t.flightMoved(l.flight, l.kind === 'arrival' ? t.lands : t.leaves, liveTxt, onDay(l.date), l.time)}
+        <small>{f?.status && !suspect ? `${f.status}. ` : ''}{t.toursList(tours.map((x) => x.short).join(', '))}</small></>,
+      go: goTo(wave), goLabel: t.showOnBoard,
     });
   }
 
   const soon = derived.waves.filter((w) => w.date === board.today && `${w.date}T${w.time}` > now && diffMin(now, `${w.date}T${w.time}`) < 360)
     .flatMap((w) => w.vehicles.filter((x) => !x.driver).map((x) => ({ w, x })));
   if (soon.length) items.push({ key: 'drivers', tone: 'plain', mark: String(soon.length),
-    text: <>{plural(soon.length, 'vehicle')} in the next 6 hours {soon.length === 1 ? 'has' : 'have'} no driver yet.<small>The first is the {soon[0].w.time} {soon[0].w.kind === 'arrival' || soon[0].w.kind === 'departure' ? KIND_LABEL[soon[0].w.kind].toLowerCase() : KIND_LABEL[soon[0].w.kind]}.</small></>,
-    go: goTo(soon[0].w), goLabel: 'Show the first on the board' });
+    text: <>{t.needDrivers(soon.length)}<small>{t.firstIs(`${soon[0].w.time} ${t.kind[soon[0].w.kind]}`)}</small></>,
+    go: goTo(soon[0].w), goLabel: t.showOnBoard });
 
   const fresh = board.legs.filter((l) => l.date >= board.today && board.firstSeen[l.key] && Date.now() - board.firstSeen[l.key] < NEW_MS);
   const byTour = new Map<string, Leg[]>();
   for (const l of fresh) (byTour.get(l.short) ?? byTour.set(l.short, []).get(l.short)!).push(l);
   if (byTour.size && byTour.size <= 8) {
-    for (const [short, ls] of byTour) items.push({ key: 'n' + short, tone: 'info', mark: 'New',
-      text: <>Tour <b>{short}</b> {ls[0].group} came into NKERP {ago(board.firstSeen[ls[0].key])}.<small>{ls.map((l) => `${KIND_LABEL[l.kind]} ${onDay(l.date, board.today)} ${l.time}`).join(', ')}</small></>,
-      go: () => openTour(ls[0].tourId), goLabel: 'Open the zaereen list' });
+    for (const [short, ls] of byTour) items.push({ key: 'n' + short, tone: 'info', mark: t.isNew,
+      text: <>{t.newTour(short, ls[0].group, ago(board.firstSeen[ls[0].key], lang))}<small>{ls.map((l) => `${t.kind[l.kind]} ${onDay(l.date)} ${l.time}`).join(', ')}</small></>,
+      go: () => openTour(ls[0].tourId), goLabel: t.openList });
   } else if (byTour.size > 8) {
-    items.push({ key: 'new', tone: 'info', mark: String(byTour.size), text: <>{byTour.size} tours came into NKERP in the last 12 hours.<small>They are on the board, marked New.</small></> });
+    items.push({ key: 'new', tone: 'info', mark: String(byTour.size), text: <>{t.newMany(byTour.size)}<small>{t.markedNew}</small></> });
   }
 
   const live = items.filter((i) => !i.earlier), earlier = items.filter((i) => i.earlier);
   const line = (i: Item) => {
-    const cls = `need ${i.tone === 'warn' ? '' : i.tone}`;
+    const cls = cx('need', i.tone !== 'warn' && i.tone);
     const body = <><span className="mark">{i.mark}</span><span className="txt">{i.text}</span></>;
     return i.go
       ? <button key={i.key} className={cls} onClick={i.go} title={i.goLabel}>{body}<Icon name="chevron" size={16} className="go" /></button>
@@ -390,9 +498,9 @@ function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { no
   const phone = usePhone();
   const [shut, setShut] = useState(true);
   const folded = phone && shut && live.length > 0;
-  const head = <><h3>Needs you</h3><span className={`count ${live.length ? '' : 'zero'}`}>{live.length}</span></>;
+  const head = <><h3>{t.needs}</h3><span className={cx('count', !live.length && 'zero')}>{live.length}</span></>;
   return (
-    <section className={`panel needs ${folded ? 'folded' : ''}`}>
+    <section className={cx('panel needs', folded && 'folded')}>
       {phone && live.length > 0
         ? <button className="panel-head toggle" aria-expanded={!shut} aria-controls="needs-list" onClick={() => setShut(!shut)}>
             {head}
@@ -401,15 +509,15 @@ function Needs({ board, derived, day, openTour, reveal, now }: BoardProps & { no
           </button>
         : <div className="panel-head">{head}</div>}
       {!folded && <div id="needs-list">
-      {!live.length && <div className="allclear"><Icon name="check" /><span>Nothing right now. Changed flight times, new tours and vehicles without a driver show up here.</span></div>}
-      {live.slice(0, 8).map(line)}
-      {live.length > 8 && <div className="need plain"><span className="mark">+{live.length - 8}</span><span className="txt">more, further down the board.</span></div>}
-      {earlier.length > 0 && (
-        <details className="need-more">
-          <summary>{plural(earlier.length, 'flight change')} earlier today<Icon name="chevron" size={16} /></summary>
-          {earlier.map(line)}
-        </details>
-      )}
+        {!live.length && <div className="allclear"><Icon name="check" /><span>{t.allClear}</span></div>}
+        {live.slice(0, 8).map(line)}
+        {live.length > 8 && <div className="need plain"><span className="mark">+{live.length - 8}</span><span className="txt">{t.more(live.length - 8)}</span></div>}
+        {earlier.length > 0 && (
+          <details className="need-more">
+            <summary>{t.flightChanges(earlier.length)}<Icon name="chevron" size={16} /></summary>
+            {earlier.map(line)}
+          </details>
+        )}
       </div>}
     </section>
   );
@@ -425,12 +533,6 @@ function usePhone() {
     return () => m.removeEventListener('change', on);
   }, []);
   return phone;
-}
-
-/** "today", "tomorrow" or "on Tue". */
-function onDay(date: string, today: string) {
-  const p = dayParts(date, today);
-  return p.name === p.weekday ? `on ${p.name}` : p.name.toLowerCase();
 }
 
 /** A local ISO stamp moved by some minutes. */

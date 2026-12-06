@@ -7,9 +7,9 @@
  * NKERP columns are always rewritten from NKERP; only the columns marked editable are read back.
  */
 import { carMessage } from '../shared/messages.ts';
-import { choiceOf, diffMin, flightKey, fromMin, liveTime, pickupTime } from '../shared/plan.ts';
+import { choiceOf, diffMin, flightKey, fromMin, liveTime, pickupTime, specOf } from '../shared/plan.ts';
 import {
-  CHOICE_LABEL, KIND_LABEL, KINDS, VEHICLE_LABEL, type BoardState, type CarBooking, type Choice, type Edits,
+  CHOICE_LABEL, DEFAULT_FLEET, KIND_LABEL, KINDS, type BoardState, type CarBooking, type Choice, type Edits,
   type Kind, type StockItem, type VehicleType,
 } from '../shared/types.ts';
 import type { Sheets } from './google.ts';
@@ -28,7 +28,7 @@ interface Tab {
 }
 
 const CHOICES = Object.values(CHOICE_LABEL);
-const VEHICLES = Object.values(VEHICLE_LABEL);
+const VEHICLES = Object.values(DEFAULT_FLEET).filter((f) => f.auto).map((f) => f.name);
 
 export const TABS: Tab[] = [
   {
@@ -189,7 +189,7 @@ function rows(tab: Tab, d: Derived): { key: string; cells: Cell[] }[] {
     case 'Vehicles': return b.waves.flatMap((w) => w.vehicles.map((v) => {
       const live = w.flights.map((fl) => liveTime(b.flights[flightKey(fl, w.date, w.kind)])).find(Boolean);
       return { key: v.key, cells: [v.key, w.date, KIND_LABEL[w.kind], w.time, pickupTime(w, b.settings, live?.slice(11, 16)) ?? '', w.place,
-        w.flights.join(', '), `${VEHICLE_LABEL[v.type]} ${v.n}`, VEHICLE_LABEL[v.type], v.seats, v.allotted, v.seated, v.seats - v.seated, v.vajba,
+        w.flights.join(', '), `${specOf(b.settings, v.type).name} ${v.n}`, specOf(b.settings, v.type).name, v.seats, v.allotted, v.seated, v.seats - v.seated, v.vajba,
         v.loads.map((x) => `${x.short} ${x.group} (${x.count})`).join(', '), v.driver ?? '', phone(v.driverPhone), v.notes ?? ''] };
     }));
     case 'Zaereen': {
@@ -220,7 +220,7 @@ function rows(tab: Tab, d: Derived): { key: string; cells: Cell[] }[] {
         const ws = b.waves.filter((w) => w.date === day);
         const count = (t: VehicleType) => ws.reduce((a, w) => a + w.vehicles.filter((v) => v.type === t).length, 0);
         return { key: day, cells: [day, pax('arrival'), pax('departure'), pax('toKarbala'), pax('fromKarbala'), pax('atraf1'), pax('atraf2'),
-          ws.reduce((a, w) => a + w.privatePax, 0), ws.reduce((a, w) => a + w.skipped, 0), count('bus'), count('coaster'), count('car'),
+          ws.reduce((a, w) => a + w.privatePax, 0), ws.reduce((a, w) => a + w.skipped, 0), count('bus'), count('coaster'), count('taxi'),
           ws.reduce((a, w) => a + w.vajba, 0)] };
       });
     }
@@ -233,7 +233,7 @@ function rows(tab: Tab, d: Derived): { key: string; cells: Cell[] }[] {
 /* ---------------- read back + merge ---------------- */
 
 const LABEL_TO_CHOICE = Object.fromEntries(Object.entries(CHOICE_LABEL).map(([k, v]) => [v.toLowerCase(), k as Choice]));
-const LABEL_TO_VEHICLE = Object.fromEntries(Object.entries(VEHICLE_LABEL).map(([k, v]) => [v.toLowerCase(), k as VehicleType]));
+
 
 export interface SheetChanges {
   edits: Edits;
@@ -243,7 +243,7 @@ export interface SheetChanges {
 }
 
 /** Read the editable columns; anything that differs from what we last wrote is a Sheet edit. */
-export async function readBack(sheets: Sheets, mem: SheetMemory, base: { edits: Edits; cars: CarBooking[]; stock: StockItem[] }): Promise<SheetChanges> {
+export async function readBack(sheets: Sheets, mem: SheetMemory, base: { edits: Edits; cars: CarBooking[]; stock: StockItem[]; fleet?: Record<string, import('../shared/types.ts').FleetSpec> }): Promise<SheetChanges> {
   const tabs = TABS.filter((t) => t.editable.length);
   const values = await sheets.read(tabs.map((t) => `${q(t.name)}!A1:${col(t.headers.length - 1)}${(mem.rows[t.name] ?? 0) + 200}`));
   const edits: Edits = structuredClone(base.edits);
@@ -288,7 +288,7 @@ export async function readBack(sheets: Sheets, mem: SheetMemory, base: { edits: 
           }
           case 'Vehicles': {
             const e = (edits.vehicles[key] ??= {});
-            if (h === 'Type') e.type = LABEL_TO_VEHICLE[v.toLowerCase()] ?? e.type;
+            if (h === 'Type') e.type = Object.entries(base.fleet ?? DEFAULT_FLEET).find(([, f]) => f.name.toLowerCase() === v.toLowerCase())?.[0] ?? e.type;
             if (h === 'Seats for zaereen') e.allotted = num(v);
             if (h === 'Driver') e.driver = v || undefined;
             if (h === 'Driver phone') e.driverPhone = v || undefined;

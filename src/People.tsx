@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { choiceOf } from '../shared/plan.ts';
-import { CHOICE_LABEL, KIND_LABEL, KINDS, type Choice, type Kind, type Leg } from '../shared/types.ts';
+import { KINDS, type Choice, type Kind, type Leg } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
 import type { Derived, EditFn, Run } from './App.tsx';
+import { useT } from './i18n.ts';
 import { Icon, kindIcon } from './icons.tsx';
 import { ago, dayParts } from './util.ts';
 
@@ -11,6 +12,7 @@ const CHOICES: Choice[] = ['general', 'private', 'none'];
 export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose }: {
   board: Board; derived: Derived; tourId: number; kind?: Kind; edit: EditFn; run: Run; onClose: () => void;
 }) {
+  const { t, lang } = useT();
   const tour = board.tours[String(tourId)];
   const legs = board.legs.filter((l) => l.tourId === tourId && l.date >= board.today);
   const kinds = KINDS.filter((k) => legs.some((l) => l.kind === k));
@@ -51,55 +53,55 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
   return (
     <>
       <div className="scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={`Zaereen of tour ${tour.short}`} ref={panel}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={t.zOf(tour.short, tour.group)} ref={panel}>
         <header>
           <div>
-            <h3>Tour {tour.short}, {tour.group}</h3>
-            <p>{tour.leader}, {people.length || tour.pax} zaereen{tour.peopleAt ? `. List read ${ago(tour.peopleAt)}` : ''}</p>
+            <h3>{t.zOf(tour.short, tour.group)}</h3>
+            <p>{t.zMeta(tour.leader, people.length || tour.pax, tour.peopleAt ? ago(tour.peopleAt, lang) : undefined)}</p>
           </div>
-          <button className="btn" onClick={onClose}><Icon name="close" size={16} />Close</button>
+          <button className="btn" onClick={onClose}><Icon name="close" size={16} />{t.close}</button>
         </header>
         <div className="body">
           {kinds.length > 0 && (
-            <div className="legs" role="group" aria-label="Movement">
+            <div className="legs" role="group" aria-label={t.toursHead}>
               {kinds.map((k) => {
                 const l = legs.find((x) => x.kind === k)!;
-                const p = dayParts(l.date, board.today);
-                return <button key={k} className={`chip k-${k}`} aria-pressed={active === k} onClick={() => setActive(k)}><Icon name={kindIcon(k)} size={16} />{KIND_LABEL[k]}, {p.name} {l.time}</button>;
+                const p = dayParts(l.date, board.today, lang);
+                return <button key={k} className={`chip k-${k}`} aria-pressed={active === k} onClick={() => setActive(k)}><Icon name={kindIcon(k)} size={16} />{t.kind[k]}, {p.name} {l.time}</button>;
               })}
             </div>
           )}
-          {mismatch && <p className="note">NKERP lists {people.length} zaereen on this tour but {leg!.pax} on this movement, so only part of the group moves. The ticks below are saved, but the seats come from the Private and Not going numbers on the board.</p>}
+          {mismatch && <p className="note">{t.partly(people.length, leg!.pax)}</p>}
           {active && seats && (
             <div className="bulk">
-              <span><b>{seats.seats}</b> seats in general transport, {seats.privatePax} private, {seats.skipped} not going{seats.infants ? `, ${seats.infants} infants on laps` : ''}</span>
+              <span>{t.bulk(seats.seats, seats.privatePax, seats.skipped, seats.infants)}</span>
               <span className="right">
-                <button className="btn small quiet" onClick={() => setAll('general')}>Everyone general</button>
-                {(active === 'atraf1' || active === 'atraf2') && <button className="btn small quiet" onClick={() => setAll('none')}>Nobody goes</button>}
+                <button className="btn small quiet" onClick={() => setAll('general')}>{t.allGeneral}</button>
+                {(active === 'atraf1' || active === 'atraf2') && <button className="btn small quiet" onClick={() => setAll('none')}>{t.nobody}</button>}
               </span>
             </div>
           )}
           {!people.length && (
             <div className="empty" style={{ margin: 20 }} aria-live="polite">
-              {loading ? 'Reading the zaereen list from NKERP…' : 'NKERP did not return a zaereen list for this tour.'}
-              {!loading && <div><button className="btn primary" onClick={load}>Try again</button></div>}
+              {loading ? t.reading : t.noList}
+              {!loading && <div><button className="btn primary" onClick={load}>{t.tryAgain}</button></div>}
             </div>
           )}
           {active && people.map((p) => {
             const c = choiceOf(board.edits, p.id, active);
             return (
               <div key={p.id} className="person">
-                <div className="name"><b><span>{p.name}</span>{p.lead && <span className="badge quiet">Leader</span>}</b>
-                  <small>ITS {p.its}, {p.gender}{p.age !== undefined ? `, ${p.age}` : ''}{p.infant ? ', infant' : ''}</small></div>
-                <span className="seg" role="group" aria-label={`${KIND_LABEL[active]} for ${p.name}`}>
+                <div className="name"><b><span>{p.name}</span>{p.lead && <span className="badge quiet">{t.leaderBadge}</span>}</b>
+                  <small><span dir="ltr">ITS {p.its}</span>, {p.gender}{p.age !== undefined ? `, ${p.age}` : ''}{p.infant ? `, ${t.infant}` : ''}</small></div>
+                <span className="seg" role="group" aria-label={`${t.kind[active]}: ${p.name}`}>
                   {CHOICES.map((x) => (
-                    <button key={x} className={x} aria-pressed={c === x} onClick={() => edit('person', String(p.id), { [active]: x })}>{CHOICE_LABEL[x]}</button>
+                    <button key={x} className={x} aria-pressed={c === x} onClick={() => edit('person', String(p.id), { [active]: x })}>{t.choice[x]}</button>
                   ))}
                 </span>
               </div>
             );
           })}
-          {people.length > 0 && <div style={{ padding: '14px 20px 0' }}><button className="btn small" onClick={load} disabled={loading}><Icon name="sync" size={16} className={loading ? 'spin' : ''} />{loading ? 'Reading NKERP…' : 'Refresh from NKERP'}</button></div>}
+          {people.length > 0 && <div style={{ padding: '14px 20px 0' }}><button className="btn small" onClick={load} disabled={loading}><Icon name="sync" size={16} className={loading ? 'spin' : ''} />{loading ? t.readingShort : t.refresh}</button></div>}
         </div>
       </aside>
     </>
@@ -107,6 +109,7 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
 }
 
 export function ZaereenTab({ board, openTour }: { board: Board; openTour: (tourId: number) => void }) {
+  const { t: tr, lang } = useT();
   const [q, setQ] = useState('');
   const tours = useMemo(() => {
     const legs = new Map<number, Leg[]>();
@@ -119,34 +122,34 @@ export function ZaereenTab({ board, openTour }: { board: Board; openTour: (tourI
   const shown = needle ? tours.filter(({ t }) => [t.short, t.group, t.office, t.leader].some((v) => v?.toLowerCase().includes(needle)) ||
     t.people?.some((p) => p.name.toLowerCase().includes(needle) || p.its.includes(needle))) : tours;
   const changed = (id: number) => (board.tours[String(id)]?.people ?? []).filter((p) => Object.values(board.edits.people[String(p.id)] ?? {}).some((c) => c && c !== 'general')).length;
-  const dayOf = (date: string) => { const p = dayParts(date, board.today); return p.name === p.weekday ? `${p.weekday} ${p.date.split(' ')[0]}` : p.name; };
+  const dayOf = (date: string) => { const p = dayParts(date, board.today, lang); return p.name === p.weekday ? `${p.weekday} ${p.date.split(' ')[0]}` : p.name; };
   return (
     <>
       <div className="page-head">
         <div>
-          <h2>Zaereen</h2>
-          <p>{needle ? `${shown.length} of ${tours.length} tours match.` : `${tours.length} tours move from today.`} Open one to mark who travels privately or is not going.</p>
+          <h2>{tr.zTitle}</h2>
+          <p>{tr.zCount(shown.length, tours.length, Boolean(needle))} {tr.zHelp}</p>
         </div>
         <span className="spacer" />
         <label className="search-wrap">
-          <span className="sr">Search zaereen</span>
+          <span className="sr">{tr.zSearch}</span>
           <Icon name="search" />
-          <input className="search" type="search" placeholder="Tour, group, leader, name or ITS" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="search" type="search" placeholder={tr.zSearch} value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
       </div>
-      {!shown.length && <div className="empty">{needle ? `Nothing matches “${q.trim()}”. Search by tour number, group, leader, a zair's name or ITS number.` : 'No tours are moving from today. They appear here as soon as NKERP has them.'}</div>}
+      {!shown.length && <div className="empty">{needle ? tr.zNoMatch(q.trim()) : tr.zNone}</div>}
       {shown.length > 0 && (
         <div className="tourtable">
-          <div className="trow head" aria-hidden="true"><span>Tour</span><span>Group and leader</span><span>Zaereen</span><span>Moves</span></div>
+          <div className="trow head" aria-hidden="true">{tr.zHead.map((h) => <span key={h}>{h}</span>)}</div>
           {shown.map(({ t, legs }) => {
             const n = changed(t.tourId);
             return (
               <button key={t.tourId} className="trow" onClick={() => openTour(t.tourId)}>
-                <span className="id">{t.short}</span>
+                <span className="id" dir="ltr">{t.short}</span>
                 <span className="who"><b>{t.group}</b><small>{t.leader}</small></span>
-                <span className="cnt">{t.people ? t.people.length : t.pax}{!t.people && <small>list not read yet</small>}{n > 0 && <small className="warn">{n} not in general</small>}</span>
+                <span className="cnt">{t.people ? t.people.length : t.pax}{!t.people && <small>{tr.notRead}</small>}{n > 0 && <small className="warn">{tr.notGeneral(n)}</small>}</span>
                 <span className="moves">
-                  {legs.map((l) => <span key={l.key} className={`move k-${l.kind}`}><Icon name={kindIcon(l.kind)} size={15} /><span className="sr">{KIND_LABEL[l.kind]} </span>{dayOf(l.date)}</span>)}
+                  {legs.map((l) => <span key={l.key} className={`move k-${l.kind}`}><Icon name={kindIcon(l.kind)} size={15} /><span className="sr">{tr.kind[l.kind]} </span>{dayOf(l.date)}</span>)}
                 </span>
                 <Icon name="chevron" size={16} className="go" />
               </button>

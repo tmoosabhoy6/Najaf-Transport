@@ -3,16 +3,17 @@ import { fromMin, toMin } from '../shared/plan.ts';
 import { sunTimes } from '../shared/sun.ts';
 import type { Kind, Wave } from '../shared/types.ts';
 import type { Board } from './api.ts';
+import { useT } from './i18n.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { MOVED_MIN, SUSPECT_MIN, span, waveLive } from './live.ts';
-import { nowLocal, plural, signed } from './util.ts';
+import { nowLocal, signed } from './util.ts';
 
 const LANES: { name: string; kinds: Kind[]; cls: string; icon: IconName }[] = [
-  { name: 'Arrivals', kinds: ['arrival'], cls: 'k-arrival', icon: 'arrival' },
-  { name: 'Departures', kinds: ['departure'], cls: 'k-departure', icon: 'departure' },
-  { name: 'To Karbala', kinds: ['toKarbala'], cls: 'k-toKarbala', icon: 'toKarbala' },
-  { name: 'From Karbala', kinds: ['fromKarbala'], cls: 'k-fromKarbala', icon: 'fromKarbala' },
-  { name: 'Atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1', icon: 'atraf' },
+  { name: 'arrival', kinds: ['arrival'], cls: 'k-arrival', icon: 'arrival' },
+  { name: 'departure', kinds: ['departure'], cls: 'k-departure', icon: 'departure' },
+  { name: 'toKarbala', kinds: ['toKarbala'], cls: 'k-toKarbala', icon: 'toKarbala' },
+  { name: 'fromKarbala', kinds: ['fromKarbala'], cls: 'k-fromKarbala', icon: 'fromKarbala' },
+  { name: 'atraf', kinds: ['atraf1', 'atraf2'], cls: 'k-atraf1', icon: 'atraf' },
 ];
 const GHOST = 40;
 const driftText = (d: number) => (Math.abs(d) >= SUSPECT_MIN ? 'check' : signed(d));
@@ -28,6 +29,8 @@ function pillWidth(time: string, pax: number, flight: string | undefined, drift:
 interface Placed { w: Wave; x: number; left: number; width: number; old?: number; ghost?: number; drift?: number; time: string; row: number }
 
 export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[]; board: Board; date: string; isToday: boolean; onPick: (w: Wave) => void }) {
+  const { t, lang } = useT();
+  const laneName = (n: string) => (n === 'atraf' ? t.filters.atraf : t.kinds[n as Kind]);
   const scroller = useRef<HTMLDivElement>(null);
   const [cw, setCw] = useState(0);
   useLayoutEffect(() => {
@@ -90,7 +93,7 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
     + `var(--sky-day) ${dawn(sun.set - 55)}, var(--sky-glow) ${dawn(sun.set + 5)}, transparent ${dawn(sun.set + 75)})`;
 
   return (
-    <section className="ribbon" aria-label={`The day by hour: ${plural(waves.length, 'pick-up')}`}>
+    <section className="ribbon" dir="ltr" aria-label={t.app}>
       <div className="ribbon-frame">
         <div className="ribbon-scroll" ref={scroller} tabIndex={-1}>
           <div className="ribbon-inner" style={{ width: x0 + track + padR, paddingBottom: phone ? 20 : 22 }}>
@@ -100,13 +103,13 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
             </div>
             {waves.length > 0 && lanes.map((lane) => (
               <div key={lane.name} className={`lane ${lane.cls}`} style={{ height: cap + 8 + lane.rows * ROW }}>
-                <span className="lane-name" style={phone ? undefined : { width: gutter }}><Icon name={lane.icon} size={16} />{lane.name}{lane.count > 0 && <small>{lane.count}</small>}</span>
+                <span className="lane-name" style={phone ? undefined : { width: gutter }}><Icon name={lane.icon} size={16} /><span dir={lang === 'ar' ? 'rtl' : undefined}>{laneName(lane.name)}</span>{lane.count > 0 && <small>{lane.count}</small>}</span>
                 {Array.from({ length: 25 }, (_, i) => <span key={i} className={`grid-line ${i % 2 ? 'half' : ''}`} style={{ left: x(i * 60) }} aria-hidden="true" />)}
                 {lane.placed.map((p) => {
                   const top = cap + 4 + p.row * ROW + (ROW - PILL) / 2;
                   const past = isToday ? toMin(p.time) < nowMin - 20 : p.w.date < board.today;
-                  const label = `${lane.name === 'Atraf' ? (p.w.kind === 'atraf1' ? 'Atraf 1' : 'Atraf 2') : lane.name.replace(/s$/, '')} ${p.time}, ${p.w.place}${p.w.flights.length ? ', ' + p.w.flights.join(' and ') : ''}, `
-                    + `${p.w.pax} pax, ${plural(p.w.vehicles.length, 'vehicle')}${p.drift !== undefined ? `, airline time ${span(p.drift)} ${p.drift > 0 ? 'later' : 'earlier'} than NKERP` : ''}`;
+                  const label = `${t.kind[p.w.kind]} ${p.time}, ${p.w.place}${p.w.flights.length ? ', ' + p.w.flights.join(', ') : ''}, `
+                    + `${p.w.pax} ${t.pax}${p.drift !== undefined ? `, ${span(p.drift)} ${p.drift > 0 ? t.later : t.earlierW}` : ''}`;
                   return (
                     <span key={p.w.key}>
                       <span className="tick" style={{ left: p.x - 1, top: top - 4, height: PILL + 8 }} aria-hidden="true" />
@@ -131,11 +134,11 @@ export function Ribbon({ waves, board, date, isToday, onPick }: { waves: Wave[];
                 })}
               </div>
             ))}
-            {!waves.length && <div className="ribbon-empty">Nothing moves on this day in NKERP yet.</div>}
-            <span className="sunmark" style={{ left: x(sun.rise) }}>Sunrise {fromMin(sun.rise)}</span>
-            <span className="sunmark" style={{ left: x(sun.set) }}>Sunset {fromMin(sun.set)}</span>
+            {!waves.length && <div className="ribbon-empty" dir={lang === 'ar' ? 'rtl' : undefined}>{t.dayNone}</div>}
+            <span className="sunmark" style={{ left: x(sun.rise) }}>{lang === 'ar' ? 'الشروق' : 'Sunrise'} {fromMin(sun.rise)}</span>
+            <span className="sunmark" style={{ left: x(sun.set) }}>{lang === 'ar' ? 'الغروب' : 'Sunset'} {fromMin(sun.set)}</span>
             {isToday && <span className="now" style={{ left: x(nowMin) }} aria-hidden="true" />}
-            {isToday && <span className="now-cap" style={{ left: x(nowMin) }}><span>Now {now.slice(11, 16)}</span></span>}
+            {isToday && <span className="now-cap" style={{ left: x(nowMin) }}><span>{t.now(now.slice(11, 16))}</span></span>}
           </div>
         </div>
       </div>

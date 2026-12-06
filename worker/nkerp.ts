@@ -8,7 +8,8 @@ import type { Kind, Leg, Person } from '../shared/types.ts';
 
 const BASE = 'https://to.najafkarbala.com/NKERPApi/';
 const ORIGIN = 'https://to.najafkarbala.com';
-const ROLE = 74;
+/** Roles that can read the Transport lists, best first (74 Tour and Accomodation Admin, 73 Transport). */
+const ROLES = ['74', '73', '67', '12'];
 export const VENUE = 2;   // IRAQ
 export const NAJAF = 3;   // NAJAF sub-venue
 
@@ -19,16 +20,13 @@ const LISTS = {
 } as const;
 export type ListName = keyof typeof LISTS;
 
-const READS = new Set<string>([
-  'api/accounts/Login', `api/user/GetSectionIdByGroupId/${ROLE}`,
-  ...Object.values(LISTS).map((l) => l.path),
-]);
+const READS = new Set<string>(['api/accounts/Login', ...Object.values(LISTS).map((l) => l.path)]);
 const READ_PREFIX = ['api/tours/getTourDetail/', 'api/tours/getApplicants/'];
 
 type Rec = Record<string, any>;
 
 export class NkerpError extends Error {
-  constructor(message: string, readonly status?: number) { super(message); }
+  constructor(message: string, readonly status?: number, readonly badLogin = false) { super(message); }
 }
 
 export class Nkerp {
@@ -36,11 +34,17 @@ export class Nkerp {
   private ready = false;
   private loggingIn: Promise<void> | null = null;
   calls = 0;
+  user = '';
+  name = '';
 
-  constructor(private readonly login: () => { id: string; password: string }) {}
+  constructor(private readonly login: () => { id: string; password: string } | null) {}
+
+  /** Forget the session (the login changed). */
+  reset() { this.ready = false; this.cookies.clear(); }
 
   private allowed(path: string) {
-    return READS.has(path) || READ_PREFIX.some((p) => path.startsWith(p) && /^\d+$/.test(path.slice(p.length)));
+    return READS.has(path) || /^api\/user\/GetSectionIdByGroupId\/\d+$/.test(path)
+      || READ_PREFIX.some((p) => path.startsWith(p) && /^\d+$/.test(path.slice(p.length)));
   }
 
   private async req(path: string, body?: unknown): Promise<Rec> {
@@ -71,14 +75,19 @@ export class Nkerp {
     if (this.ready) return;
     this.loggingIn ??= (async () => {
       this.cookies.clear();
-      const { id, password } = this.login();
-      const r = await this.req('api/accounts/Login', { LocalUTCTime: new Date().toISOString(), LoginId: id, Password: password });
-      const roles = String(r.Role ?? '').split(',');
-      if (!(r.ReturnStatus && r.IsAuthenicated) || !roles.includes(String(ROLE))) {
-        throw new NkerpError('NKERP login failed or the Tour and Accomodation Admin role is missing');
-      }
-      await this.req(`api/user/GetSectionIdByGroupId/${ROLE}`);
-      this.cookies.set('GroupId', String(ROLE));
+      const cred = this.login();
+      if (!cred?.id || !cred.password) throw new NkerpError('Waiting for someone to sign in to the app with their NKERP login', undefined, true);
+      const { id, password } = cred;
+      let r: Rec;
+      try { r = await this.req('api/accounts/Login', { LocalUTCTime: new Date().toISOString(), LoginId: id, Password: password }); }
+      catch (e) { if (e instanceof NkerpError && (!e.status || e.status === 400 || e.status === 401)) throw new NkerpError('NKERP login failed: wrong user name or password', undefined, true); throw e; }
+      const roles = String(r.Role ?? '').split(',').map((x) => x.trim());
+      const role = ROLES.find((x) => roles.includes(x)) ?? roles[0];
+      if (!(r.ReturnStatus && r.IsAuthenicated) || !role) throw new NkerpError('NKERP login failed: wrong user name or password', undefined, true);
+      this.user = id;
+      this.name = str(r.FullName ?? r.UserFullName ?? r.Name ?? r.UserName ?? '') || id;
+      await this.req(`api/user/GetSectionIdByGroupId/${role}`);
+      this.cookies.set('GroupId', role);
       this.cookies.set('UserId', String(r.UserId));
       this.ready = true;
     })().finally(() => { this.loggingIn = null; });
@@ -97,6 +106,9 @@ export class Nkerp {
       }
     }
   }
+
+  /** Sign in now (the app's lock screen): throws when NKERP refuses the login. */
+  async verify() { this.ready = false; await this.signIn(); return { user: this.user, name: this.name }; }
 
   /** One day of one Transport list (Arrivals / Departures / Sub-venue transfers) for Najaf. */
   async list(list: ListName, date: string): Promise<Rec[]> {

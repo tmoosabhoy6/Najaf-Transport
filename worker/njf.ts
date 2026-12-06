@@ -20,9 +20,23 @@ const PROGRAMS: { kind: Kind; col: number; place: string; fallback: string }[] =
 
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
 
-function isoDate(v: unknown): string | null {
-  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text(v));
-  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const iso = (y: number, m: number, d: number) => {
+  if (y < 2020 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const s = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) === s ? s : null;
+};
+
+/** A date heading as the Sheet shows it: "4/12/2026" (day first), "Sat, 5 Dec 2026", "2026-12-05". */
+export function isoDate(v: unknown): string | null {
+  const s = text(v);
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return iso(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return iso(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = s.match(/^(?:[A-Za-z]+,?\s+)?(\d{1,2})\s+([A-Za-z]{3,})\.?,?\s+(\d{4})$/);
+  if (m) { const mo = MONTHS[m[2].slice(0, 3).toLowerCase()]; return mo ? iso(Number(m[3]), mo, Number(m[1])) : null; }
+  return null;
 }
 
 /** "1:30 PM" → "13:30"; blank, #N/A or the 12:00 AM placeholder → null. */
@@ -82,4 +96,35 @@ export function parseNjf(colA: unknown[][], grid: unknown[][], tours: Map<string
     }
   });
   return { legs, dates: [...seenDates].sort(), problems };
+}
+
+/** A CSV file (the Sheet's "download as CSV" link) as rows of cells: quoted cells, commas and line breaks inside them. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cellText = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { cellText += '"'; i++; } else quoted = false; }
+      else cellText += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cellText); cellText = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cellText); rows.push(row); row = []; cellText = '';
+    } else cellText += ch;
+  }
+  if (cellText || row.length) { row.push(cellText); rows.push(row); }
+  return rows;
+}
+
+/** The tab as shown, read through its share link (the workbook can be viewed by anyone with the link): no key needed. */
+export async function readNjfByLink(sheetId: string, gid: string): Promise<{ colA: unknown[][]; grid: unknown[][] }> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=csv&gid=${encodeURIComponent(gid)}`, {
+    redirect: 'follow', signal: AbortSignal.timeout(30_000),
+  });
+  const body = await res.text();
+  if (!res.ok || /^\s*<(!doctype|html)/i.test(body)) throw new Error(`could not read the Sheet by its link (${res.status}): is it still shared "anyone with the link"?`);
+  const rows = parseCsv(body);
+  return { colA: rows.map((r) => [r[0] ?? '']), grid: rows.map((r) => r.slice(11, 20)) };
 }

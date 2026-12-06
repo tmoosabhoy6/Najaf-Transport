@@ -1,20 +1,32 @@
 {
-  // Najaf Transport: the web app (Vite build in dist/) + the API and the once-a-minute NKERP sync.
-  // Secrets (set with `wrangler secret put`, never committed): NKERP_LOGIN_ID, NKERP_PASSWORD, GOOGLE_SERVICE_ACCOUNT_JSON.
+  // Najaf Transport: the web app (Vite build in dist/) + the API and the once-a-minute NKERP sync, behind a sign-in.
+  // Secrets (set with `node scripts/deploy.mjs secret put NAME`, never committed):
+  //   APP_SECRET                   encrypts the NKERP logins kept for the sync (set it)
+  //   APP_LOGINS                   optional app-only logins: "id:password:Name,id2:password2:Name 2" (users are better made in Settings → Users)
+  //   ALLOWED_LOGINS               optional: comma-separated NKERP user names allowed in; empty = any NKERP user
+  //   GOOGLE_SERVICE_ACCOUNT_JSON  optional: writes the Google Sheet (SHEET_ID) and reads NJF - 26 with the Sheets API
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "najaf-transport",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-17",
   // The web app is built into one self-contained HTML file (scripts/inline.mjs) and served by the Worker.
   "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": false }],
-  "durable_objects": { "bindings": [{ "name": "TRANSPORT", "class_name": "Transport" }] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "TRANSPORT", "class_name": "Transport" },
+      // the Najaf desk app (repo Najaf-Transport-App): read once to bring its lists, past days, bookings and logins here
+      { "name": "DESK", "class_name": "Transport", "script_name": "najaf-desk" }
+    ]
+  },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Transport"] }],
   "triggers": { "crons": ["* * * * *"] },
   "limits": { "cpu_ms": 120000 },
   "vars": {
     "SHEET_ID": "1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4",
     // MEMS - DB (ziyarat team): NJF - 26 is the Atraf source, read only
-    "NJF_SHEET_ID": "1t3rIs813HACxxfFsbCua3uX5EiTcfo64Mn48cTdMnvE"
+    // read through its share link unless GOOGLE_SERVICE_ACCOUNT_JSON is set
+    "NJF_SHEET_ID": "1t3rIs813HACxxfFsbCua3uX5EiTcfo64Mn48cTdMnvE",
+    "NJF_GID": "679172695"
   },
   "observability": { "enabled": true }
 }

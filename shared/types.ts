@@ -62,15 +62,29 @@ export interface FlightStatus {
   error?: string;
 }
 
-export type VehicleType = 'bus' | 'coaster' | 'car';
-export const VEHICLE_LABEL: Record<VehicleType, string> = { bus: 'Bus', coaster: 'Coaster', car: 'Car' };
+/* ---------------- the fleet and the desk's lists (all edited in Settings) ---------------- */
+
+/** A vehicle kind's id in Settings → Vehicles ("bus", "coaster", "taxi", "faiz-landcruiser" …). */
+export type VehicleType = string;
+export type VehicleIcon = 'bus' | 'coaster' | 'van' | 'car' | 'pickup';
+export const VEHICLE_ICONS: VehicleIcon[] = ['bus', 'coaster', 'van', 'car', 'pickup'];
 
 export interface FleetSpec {
+  name: string;
+  ar?: string;
+  icon: VehicleIcon;
   seats: number;          // seats in the vehicle
   luggageSeats: number;   // seats given to zaereen when luggage travels too
   cost: number;           // relative running cost, used to pick the cheapest mix
-  auto: boolean;          // the planner may pick this type by itself
+  auto: boolean;          // the planner may pick this kind by itself
+  own?: boolean;          // one of the Faiz-e-Husaini cars (not hired)
+  nida?: number;          // nida per vehicle on Baghdad airport runs (IQD), 0 / blank = none
 }
+
+export interface RoutePrice { code: string; name?: string; ar?: string; prices: Record<string, number> }
+export interface Hotel { id: string; name: string; ar?: string; area?: string; phone?: string; map?: string }
+export interface Driver { id: string; name: string; ar?: string; phone?: string; car?: string }
+export interface Contact { id: string; name: string; role?: string; phone?: string }
 
 export interface Settings {
   fleet: Record<VehicleType, FleetSpec>;
@@ -81,14 +95,47 @@ export interface Settings {
   pickupLead: Record<string, number>; // minutes before a departure flight the vehicle leaves Najaf, by place
   arrivalMeet: Record<string, number>; // minutes after landing the zaereen reach the vehicle, by place
   daysAhead: number;
+  routes: RoutePrice[];        // accounts route codes and the price per vehicle kind (IQD)
+  hotels: Hotel[];
+  drivers: Driver[];
+  contacts: Contact[];         // KGS staff and others the day plan goes to on WhatsApp
+  whatsapp: { number: string; lang: 'en' | 'ar' };   // the number messages open to by default
 }
 
+/** Planner kinds the desk starts with. Seats as the desk plans them; prices live in the routes. */
+export const DEFAULT_FLEET: Record<VehicleType, FleetSpec> = {
+  bus: { name: 'Bus', ar: 'باص', icon: 'bus', seats: 49, luggageSeats: 40, cost: 1.6, auto: true },
+  coaster: { name: 'Coaster', ar: 'كوستر', icon: 'coaster', seats: 20, luggageSeats: 10, cost: 1, auto: true },
+  taxi: { name: 'Car', ar: 'سيارة', icon: 'car', seats: 4, luggageSeats: 3, cost: 0.45, auto: true },
+  starex: { name: 'Starex', ar: 'ستاركس', icon: 'van', seats: 10, luggageSeats: 7, cost: 0.7, auto: false },
+  carnival: { name: 'Carnival', ar: 'كرنفال', icon: 'van', seats: 6, luggageSeats: 5, cost: 0.55, auto: false },
+  'faiz-carnival': { name: 'Faiz Carnival', ar: 'كرنفال فيض', icon: 'van', seats: 7, luggageSeats: 5, cost: 0.5, auto: false, own: true },
+  'faiz-blazer': { name: 'Faiz Blazer', ar: 'بليزر فيض', icon: 'car', seats: 5, luggageSeats: 4, cost: 0.5, auto: false, own: true },
+  'faiz-landcruiser': { name: 'Faiz Land Cruiser', ar: 'لاندكروزر فيض', icon: 'car', seats: 4, luggageSeats: 3, cost: 0.5, auto: false, own: true },
+  'faiz-pickup-white': { name: 'Faiz Pickup (white)', ar: 'بيكب أبيض فيض', icon: 'pickup', seats: 0, luggageSeats: 0, cost: 0.4, auto: false, own: true },
+  'faiz-pickup-red': { name: 'Faiz Pickup (red)', ar: 'بيكب أحمر فيض', icon: 'pickup', seats: 0, luggageSeats: 0, cost: 0.4, auto: false, own: true },
+};
+
+type P = Partial<Record<'taxi' | 'carnival' | 'starex' | 'coaster' | 'bus', number>>;
+const NAJAF_AIRPORT: P = { coaster: 60_000, taxi: 20_000, carnival: 30_000, starex: 35_000, bus: 100_000 };
+const BAGHDAD_AIRPORT: P = { coaster: 190_000, taxi: 75_000, carnival: 100_000, starex: 110_000, bus: 325_000 };
+
+/** The desk's price list (IQD per vehicle). Karbala → Najaf (K-N) has no list price yet: typed on the line. */
+export const DEFAULT_ROUTES: RoutePrice[] = [
+  { code: 'HANNANA', name: 'Atraf 1: Hannanah, Kumail, Kufa', ar: 'اطراف حنانة + كميل + كوفة', prices: { coaster: 60_000, taxi: 25_000, carnival: 40_000, starex: 40_000 } },
+  { code: 'RUSHAID', name: 'Atraf 2: Rushaid, Maytham, Kufa', ar: 'رشيد + ميثم + كوفة', prices: { coaster: 75_000, taxi: 35_000, carnival: 50_000, starex: 55_000 } },
+  { code: 'KUFA', name: 'Masjid al-Kufa only', ar: 'مسجد الكوفة فقط', prices: { coaster: 45_000 } },
+  { code: 'N-K', name: 'Najaf → Karbala (one way)', ar: 'ذهاب كربلاء فقط', prices: { coaster: 100_000, taxi: 40_000, carnival: 60_000, starex: 60_000, bus: 190_000 } },
+  { code: 'K-N', name: 'Karbala → Najaf', ar: 'كربلاء ← النجف', prices: {} },
+  { code: 'N-K-N', name: 'Karbala return', ar: 'مرجع كربلاء', prices: { coaster: 120_000, taxi: 60_000, carnival: 75_000, starex: 90_000 } },
+  { code: 'N-NA-N', name: 'Najaf airport pick-up', ar: 'استلام مطار النجف', prices: NAJAF_AIRPORT as Record<string, number> },
+  { code: 'N-NA', name: 'Najaf airport drop', ar: 'مغادرة مطار النجف', prices: NAJAF_AIRPORT as Record<string, number> },
+  { code: 'N-BA-N', name: 'Baghdad airport pick-up', ar: 'استلام مطار بغداد', prices: BAGHDAD_AIRPORT as Record<string, number> },
+  { code: 'N-BA', name: 'Baghdad airport drop', ar: 'مغادرة مطار بغداد', prices: BAGHDAD_AIRPORT as Record<string, number> },
+];
+
 export const DEFAULT_SETTINGS: Settings = {
-  fleet: {
-    bus: { seats: 49, luggageSeats: 40, cost: 1.6, auto: true },
-    coaster: { seats: 20, luggageSeats: 10, cost: 1, auto: true },
-    car: { seats: 4, luggageSeats: 3, cost: 0.45, auto: true },
-  },
+  fleet: DEFAULT_FLEET,
   waveMinutes: 45,
   vajbaKinds: ['arrival', 'departure', 'toKarbala', 'fromKarbala', 'atraf1', 'atraf2'],
   staffPerVehicle: 0,
@@ -96,6 +143,11 @@ export const DEFAULT_SETTINGS: Settings = {
   pickupLead: { 'Baghdad Airport': 480, 'Najaf Airport': 210, 'Basra Airport': 600, Saffan: 420 },
   arrivalMeet: { 'Baghdad Airport': 60, 'Najaf Airport': 45, 'Basra Airport': 60, Saffan: 0 },
   daysAhead: 10,
+  routes: DEFAULT_ROUTES,
+  hotels: [],
+  drivers: [],
+  contacts: [],
+  whatsapp: { number: '', lang: 'en' },
 };
 
 export interface VehiclePlan {
@@ -103,7 +155,7 @@ export interface VehiclePlan {
   n: number;              // 1-based within the wave
   type: VehicleType;
   seats: number;          // seats in the vehicle
-  allotted: number;       // seats given to zaereen (flexible: a 20-seat coaster may get 10)
+  allotted: number;       // seats given to zaereen (flexible: a 20-seat coaster may get 10; 0 = luggage only)
   seated: number;         // zaereen actually placed
   vajba: number;
   loads: { legKey: string; short: string; group: string; count: number }[];
@@ -111,6 +163,10 @@ export interface VehiclePlan {
   driver?: string;
   driverPhone?: string;
   notes?: string;
+  price?: number;         // typed price for this vehicle (else the route's list price)
+  voucher?: string;
+  route?: string;         // accounts route code typed for this vehicle (else the wave's)
+  nida?: boolean;
 }
 
 export interface Wave {
@@ -128,22 +184,29 @@ export interface Wave {
   ownTransport: number;   // NKERP transport = No
   vehicles: VehiclePlan[];
   vajba: number;
+  vajbaOn: boolean;       // this pick-up gets vajba (by kind in Settings, or switched on / off here)
+  route: string;          // accounts route code: N-BA-N, N-NA, N-K, HANNANA …
   manual: boolean;
 }
 
 /** Edits people make in the app or the Sheet. */
 export interface LegEdit { privatePax?: number; skipPax?: number; notes?: string }
 export interface Pin { wave?: string; vehicle?: number }      // move a tour to another wave / vehicle
-export interface VehicleEdit { type?: VehicleType; allotted?: number; driver?: string; driverPhone?: string; notes?: string }
+export interface VehicleEdit {
+  type?: VehicleType; allotted?: number; driver?: string; driverPhone?: string; notes?: string;
+  price?: number; voucher?: string; route?: string; nida?: boolean;
+}
+export interface WaveEdit { count?: Record<VehicleType, number>; vajba?: boolean; vajbaCount?: number }
 
 export interface Edits {
   legs: Record<string, LegEdit>;
   people: Record<string, Partial<Record<Kind, Choice>>>;  // person id -> kind -> choice
   pins: Record<string, Pin>;                               // leg key -> pin
-  waves: Record<string, { count?: Record<VehicleType, number> }>; // fixed vehicle mix for a wave
+  waves: Record<string, WaveEdit>;                         // fixed vehicle mix and vajba for a wave
   vehicles: Record<string, VehicleEdit>;                   // vehicle key -> edit
+  hotels: Record<string, string>;                          // tour short (3556) -> hotel id
 }
-export const EMPTY_EDITS: Edits = { legs: {}, people: {}, pins: {}, waves: {}, vehicles: {} };
+export const EMPTY_EDITS: Edits = { legs: {}, people: {}, pins: {}, waves: {}, vehicles: {}, hotels: {} };
 
 export interface CarBooking {
   id: string;
@@ -156,12 +219,16 @@ export interface CarBooking {
   to: string;
   trip: 'City' | 'Intercity';
   car?: string;           // GMC / Sedan / Coaster + plate
+  vehicle?: VehicleType;  // the vehicle kind, for the accounts
   driver?: string;
   driverPhone?: string;
   staff?: string;         // musaid / staff travelling or responsible
   tour?: string;
   status: 'Requested' | 'Confirmed' | 'Done' | 'Cancelled';
   notes?: string;
+  price?: number;         // IQD, for the accounts
+  route?: string;
+  voucher?: string;
   createdAt: number;
 }
 
@@ -191,6 +258,13 @@ export interface TourInfo {
   detailAt?: number;
 }
 
+export interface SyncState {
+  lastRun?: number; lastOk?: number; nkerpOk?: number; sheetOk?: number; flightsOk?: number; njfOk?: number;
+  error?: string; sheetUrl?: string; running?: boolean; syncUser?: string; importedAt?: number; ms?: number;
+}
+
+export interface Me { user: string; name: string; admin: boolean }
+
 export interface BoardState {
   now: number;
   today: string;
@@ -204,6 +278,24 @@ export interface BoardState {
   stock: StockItem[];
   vajbaByDate: Record<string, number>;
   firstSeen: Record<string, number>;
-  sync: { lastRun?: number; lastOk?: number; nkerpOk?: number; sheetOk?: number; flightsOk?: number; error?: string; sheetUrl?: string; running?: boolean };
+  sync: SyncState;
   log: SyncEvent[];
+  history: string[];      // past dates the app has a record of (newest first)
+  me: Me;
 }
+
+/** A past day as it was planned, kept so it can be seen, searched and billed after NKERP and the board move on. */
+export interface DayRecord {
+  date: string;
+  legs: Leg[];
+  tours: Record<string, TourInfo>;
+  seats: Record<string, { seats: number; privatePax: number; skipped: number; infants: number; own: number; perPerson: boolean }>;
+  settings: Pick<Settings, 'fleet' | 'waveMinutes' | 'vajbaKinds' | 'staffPerVehicle' | 'infantsTakeSeat' | 'pickupLead' | 'arrivalMeet' | 'routes'>;
+  source: 'plan' | 'desk';
+  savedAt: number;
+}
+
+/** What /api/day returns for a past date. */
+export interface DayView { date: string; legs: Leg[]; waves: Wave[]; tours: Record<string, TourInfo>; seatsByLeg: DayRecord['seats']; source: DayRecord['source'] }
+
+export interface User { id: string; name: string; admin: boolean; createdAt: number; by?: string }

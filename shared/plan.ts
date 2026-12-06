@@ -4,7 +4,7 @@
  * feedback while someone edits).
  */
 import {
-  LUGGAGE_KINDS, type Choice, type Edits, type Kind, type Leg, type Settings, type TourInfo,
+  LUGGAGE_KINDS, type Choice, type Edits, type FleetSpec, type Kind, type Leg, type Settings, type TourInfo,
   type VehiclePlan, type VehicleType, type Wave,
 } from './types.ts';
 
@@ -90,15 +90,43 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, M
 
 /* ---------------- vehicle mix ---------------- */
 
-export function capacity(type: VehicleType, kind: Kind, s: Settings) {
-  const f = s.fleet[type];
+const NO_SPEC: FleetSpec = { name: 'Vehicle', icon: 'car', seats: 0, luggageSeats: 0, cost: 1, auto: false };
+
+/** A vehicle kind from Settings, or a stand-in when the kind was deleted after it was used. */
+export const specOf = (s: Pick<Settings, 'fleet'>, type: VehicleType): FleetSpec => s.fleet[type] ?? { ...NO_SPEC, name: type || 'Vehicle' };
+
+/** The kinds in the order the desk keeps them in Settings. */
+export const fleetTypes = (s: Pick<Settings, 'fleet'>) => Object.keys(s.fleet);
+
+export function capacity(type: VehicleType, kind: Kind, s: Pick<Settings, 'fleet'>) {
+  const f = specOf(s, type);
   return LUGGAGE_KINDS.includes(kind) ? f.luggageSeats : f.seats;
+}
+
+/** The accounts route code of a movement: N-BA-N, N-NA, N-K, K-N, HANNANA, RUSHAID … */
+export function routeCode(kind: Kind, place: string): string {
+  const port = /baghdad/i.test(place) ? 'BA' : /najaf/i.test(place) ? 'NA' : /basra/i.test(place) ? 'BS' : /saff?w?an/i.test(place) ? 'SF' : '';
+  switch (kind) {
+    case 'arrival': return port ? `N-${port}-N` : 'N';
+    case 'departure': return port ? `N-${port}` : 'N';
+    case 'toKarbala': return 'N-K';
+    case 'fromKarbala': return 'K-N';
+    case 'atraf1': return 'HANNANA';
+    case 'atraf2': return 'RUSHAID';
+  }
+}
+
+/** The list price of one vehicle on a route (Settings → Routes and prices), if the desk has one. */
+export function listPrice(s: Pick<Settings, 'routes'>, route: string, type: VehicleType): number | undefined {
+  const r = s.routes.find((x) => x.code.trim().toUpperCase() === route.trim().toUpperCase());
+  const p = r?.prices?.[type];
+  return typeof p === 'number' && p > 0 ? p : undefined;
 }
 
 /** Cheapest set of vehicles that seats `need` zaereen (ties: fewer empty seats, then fewer vehicles). */
 export function cheapestMix(need: number, kind: Kind, s: Settings): VehicleType[] {
   if (need <= 0) return [];
-  const types = (Object.keys(s.fleet) as VehicleType[]).filter((t) => s.fleet[t].auto && capacity(t, kind, s) > 0);
+  const types = fleetTypes(s).filter((t) => s.fleet[t].auto && capacity(t, kind, s) > 0);
   if (!types.length) return [];
   const best: { cost: number; seats: number; n: number; pick: VehicleType | null }[] = [{ cost: 0, seats: 0, n: 0, pick: null }];
   for (let x = 1; x <= need; x++) {
@@ -118,8 +146,8 @@ export function cheapestMix(need: number, kind: Kind, s: Settings): VehicleType[
     out.push(t);
     x -= capacity(t, kind, s);
   }
-  const rank: Record<VehicleType, number> = { bus: 0, coaster: 1, car: 2 };
-  return out.sort((a, b) => rank[a] - rank[b]);
+  const rank = (t: VehicleType) => -specOf(s, t).seats;
+  return out.sort((a, b) => rank(a) - rank(b));
 }
 
 /* ---------------- waves ---------------- */
@@ -129,6 +157,8 @@ export interface PlanInput {
   tours: Record<string, TourInfo>;
   edits: Edits;
   settings: Settings;
+  /** A past day's seats as they were counted then (its zaereen lists are no longer kept). */
+  seats?: Record<string, LegSeats>;
 }
 
 export interface PlanOutput {
@@ -140,9 +170,9 @@ export interface PlanOutput {
 
 const placeKey = (leg: Leg) => leg.place || '—';
 
-export function plan({ legs, tours, edits, settings }: PlanInput): PlanOutput {
+export function plan({ legs, tours, edits, settings, seats }: PlanInput): PlanOutput {
   const seatsByLeg: Record<string, LegSeats> = {};
-  for (const leg of legs) seatsByLeg[leg.key] = legSeats(leg, tours[String(leg.tourId)], edits, settings);
+  for (const leg of legs) seatsByLeg[leg.key] = seats?.[leg.key] ?? legSeats(leg, tours[String(leg.tourId)], edits, settings);
 
   // 1. cluster legs of one date, kind and place: same flight, or within waveMinutes of the wave's first leg
   const buckets = new Map<string, Leg[]>();
@@ -199,10 +229,12 @@ export function plan({ legs, tours, edits, settings }: PlanInput): PlanOutput {
     if (!w.legs.length) continue;
     const st = w.legs.map((l) => seatsByLeg[l.key]);
     const need = st.reduce((a, s) => a + s.seats, 0);
-    const fixed = edits.waves[key]?.count;
+    const we = edits.waves[key] ?? {};
+    const fixed = we.count;
     let types: VehicleType[];
     if (fixed) {
-      types = (['bus', 'coaster', 'car'] as VehicleType[]).flatMap((t) => Array(Math.max(0, fixed[t] || 0)).fill(t));
+      const order = [...fleetTypes(settings), ...Object.keys(fixed).filter((t) => !settings.fleet[t])];
+      types = order.flatMap((t) => Array(Math.max(0, Math.min(99, fixed[t] || 0))).fill(t));
     } else types = cheapestMix(need, w.kind, settings);
 
     const vehicles: VehiclePlan[] = types.map((type, i) => vehicle(key, i + 1, type, w.kind, settings, edits));
@@ -221,7 +253,7 @@ export function plan({ legs, tours, edits, settings }: PlanInput): PlanOutput {
       vehicles[v].loads.push({ legKey: leg.key, short: leg.short, group: leg.group, count });
       vehicles[v].seated += count;
       free[v] -= count;
-      const label = `${vehicles[v].type === 'bus' ? 'Bus' : vehicles[v].type === 'coaster' ? 'Coaster' : 'Car'} ${vehicles[v].n}`;
+      const label = `${specOf(settings, vehicles[v].type).name} ${vehicles[v].n}`;
       (vehicleOfLeg[leg.key] ??= []).includes(label) || vehicleOfLeg[leg.key].push(label);
     };
     for (const { leg, seats } of order) {
@@ -243,10 +275,11 @@ export function plan({ legs, tours, edits, settings }: PlanInput): PlanOutput {
         left -= c;
       }
     }
-    const vajbaOn = settings.vajbaKinds.includes(w.kind);
+    const vajbaOn = we.vajba ?? settings.vajbaKinds.includes(w.kind);
     for (const v of vehicles) v.vajba = vajbaOn && v.seated ? v.seated + settings.staffPerVehicle : 0;
     const used = vehicles.filter((v) => v.seated > 0 || v.manual || fixed);
-    const vajba = used.reduce((a, v) => a + v.vajba, 0);
+    const counted = used.reduce((a, v) => a + v.vajba, 0);
+    const vajba = vajbaOn ? (we.vajbaCount != null ? Math.max(0, Math.round(we.vajbaCount)) : counted) : 0;
     vajbaByDate[w.date] = (vajbaByDate[w.date] || 0) + vajba;
     const times = w.legs.map((l) => l.time).sort();
     out.push({
@@ -260,6 +293,8 @@ export function plan({ legs, tours, edits, settings }: PlanInput): PlanOutput {
       ownTransport: st.reduce((a, s) => a + s.own, 0),
       vehicles: used,
       vajba,
+      vajbaOn,
+      route: routeCode(w.kind, w.place),
       manual: Boolean(fixed) || w.legs.some((l) => edits.pins[l.key]) || used.some((v) => v.manual),
     });
   }
@@ -272,11 +307,12 @@ function vehicle(waveKey: string, n: number, auto: VehicleType, kind: Kind, s: S
   const e = edits.vehicles[key] || {};
   const type = e.type || auto;
   const full = capacity(type, kind, s);
-  const allotted = e.allotted != null ? clamp(e.allotted, 0, s.fleet[type].seats) : full;
+  const seats = specOf(s, type).seats;
+  const allotted = e.allotted != null ? clamp(e.allotted, 0, seats) : full;
   return {
-    key, n, type, seats: s.fleet[type].seats, allotted, seated: 0, vajba: 0, loads: [],
+    key, n, type, seats, allotted, seated: 0, vajba: 0, loads: [],
     manual: e.type != null || e.allotted != null,
-    driver: e.driver, driverPhone: e.driverPhone, notes: e.notes,
+    driver: e.driver, driverPhone: e.driverPhone, notes: e.notes, price: e.price, voucher: e.voucher, route: e.route, nida: e.nida,
   };
 }
 

@@ -1,7 +1,20 @@
 # Najaf Transport
 
 Live board for the Najaf transport desk: arrivals, departures, Najaf ↔ Karbala transfers and Atraf, with the
-vehicles, seats and vajba packets each one needs.
+vehicles, seats and vajba packets each one needs. In English and Arabic, behind a sign-in.
+
+- **Board**: the day strip, the ribbon and the timetable. Each pick-up can be given more vehicles of any kind,
+  a hotel per tour (or one for all), vajba on or off and its own vajba count, and per vehicle a driver (from the
+  drivers list), price, voucher, route and NIDA. "WhatsApp" sends one pick-up or the whole day, or copies it.
+- **Past days**: every day before yesterday is kept (the desk app's history was brought over on the first run);
+  pick one from the clock button at the start of the day strip.
+- **Search**: a tour ID, NKERP reference, group, leader, zair name or ITS, flight, date ("6/12", "6 dec"), hotel,
+  driver or voucher. Each tour comes back with its whole stay, past and ahead.
+- **Cars, Vajba, Zaereen**: private car bookings, vajba stock, and who travels on each movement.
+- **Accounts**: every vehicle and priced car for a date range in the accounts sheet format, with prices from
+  Settings → Routes and prices; type vouchers and prices in place, print (A4 landscape) or download for Excel.
+- **Settings**: WhatsApp number and message language, the fleet (seats, cost, NIDA), routes and prices, hotels,
+  drivers, contacts, planner timing, users who can sign in (admins only) and the sync log.
 
 **App:** https://najaf-transport.tmoosabhoy6.workers.dev
 **Sheet:** [Najaf Transport Board](https://docs.google.com/spreadsheets/d/1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4/edit)
@@ -39,7 +52,9 @@ Nothing is ever written to NKERP or to MEMS - DB.
 
 - `worker/`: Cloudflare Worker and its Durable Object (SQLite storage, the cron, the API), NKERP client,
   Flightradar24 lookup, Google Sheets client and the Sheet sync.
-- `shared/`: types, the planner and the car message. Used by both the Worker and the web app.
+- `shared/`: types, the planner, WhatsApp messages, search and accounts. Used by both the Worker and the web app.
+- `worker/desk.ts`: the one-time import from the desk app (najaf-desk, through the `DESK` Durable Object binding):
+  its lists, users, logins, past days and bookings.
 - `src/`: the React web app, built into one HTML file that the Worker serves.
 
 ## Deploy
@@ -57,9 +72,13 @@ then `npx wrangler deploy`). Build logs are in the Cloudflare dashboard under Wo
 Code cloud session. Keep `package-lock.json` in step with `package.json` (run `npm install` after changing
 dependencies): the Cloudflare build uses `npm ci`.
 
-Credentials are Worker secrets, never in this repository: `NKERP_LOGIN_ID`, `NKERP_PASSWORD` and
-`GOOGLE_SERVICE_ACCOUNT_JSON` (the service account must be an editor of the Sheet). Set or change one with
-`node scripts/deploy.mjs secret put NKERP_PASSWORD`.
+Credentials are Worker secrets, never in this repository: `APP_SECRET` (encrypts kept NKERP logins; changing it
+means each NKERP login has to be typed once more) and, optionally, `APP_LOGINS` (`id:password:Name`, comma
+separated) and `GOOGLE_SERVICE_ACCOUNT_JSON` (for the Sheet; the service account must be an editor of it). Set or
+change one with `node scripts/deploy.mjs secret put APP_SECRET`.
+
+Sign-in: users added in Settings → Users, then `APP_LOGINS`, then any NKERP user name and password (checked
+against NKERP, and kept encrypted for the once-a-minute sync). NJF - 26 is read through its share link.
 
 ## Phase 2 (planned)
 
