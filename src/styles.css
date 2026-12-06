@@ -763,8 +763,6 @@ kbd { font: inherit; font-size: 12px; font-weight: 700; padding: 0 6px; border: 
 .bigsearch input { flex: 1; min-width: 0; min-height: 58px; border: 0; background: none; font-size: 19px; outline: 0; }
 .bigsearch input::placeholder { color: var(--ink-3); opacity: 1; }
 .bigsearch input::-webkit-search-cancel-button { display: none; }
-.hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
-.kbd-hint { margin-inline-start: auto; }
 .result-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 22px 0 12px; font-size: 15px; }
 .result-head .badge { height: 24px; padding: 0 9px; font-size: 13px; }
 .hits { display: grid; gap: 14px; }
@@ -1072,7 +1070,6 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
   .veh-acc-body { grid-template-columns: minmax(0, 1fr); }
   .bigsearch { min-height: 54px; padding-inline: 14px 6px; }
   .bigsearch input { min-height: 50px; font-size: 17px; }
-  .kbd-hint { display: none; }
   .hit-head { padding: 12px 14px; }
   .hit-id { font-size: 19px; min-width: 56px; }
   .move-row > button { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 14px; }

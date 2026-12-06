@@ -1044,7 +1044,7 @@ function cleanSettings(s: Settings): Settings | string {
     hotels: list(s.hotels, 'H', (h) => ({ ar: txt(h.ar, 80), area: txt(h.area, 60), phone: txt(h.phone, 30), map: txt(h.map, 300) })),
     drivers: list(s.drivers, 'D', (d) => ({ ar: txt(d.ar, 80), phone: txt(d.phone, 30), car: txt(d.car, 60) })),
     contacts: list(s.contacts, 'P', (c) => ({ role: txt(c.role, 60), phone: txt(c.phone, 30) })),
-    whatsapp: { number: txt(s.whatsapp?.number, 30), lang: s.whatsapp?.lang === 'ar' ? 'ar' : 'en' },
+    whatsapp: { lang: s.whatsapp?.lang === 'ar' ? 'ar' : 'en' },
   };
 }
 

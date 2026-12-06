@@ -70,6 +70,17 @@ test('search finds a tour by ID, flight, zair, ITS and date, with its whole stay
   assert.equal(byDate.date, '2026-12-07');
   assert.deepEqual(byDate.tours.map((t) => t.tourId), [4000]);
   assert.equal(run('nobody here').tours.length, 0);
+
+  // the way people actually type it
+  assert.deepEqual(run('ITS 20334456').tours[0]?.people.map((p) => p.name), ['Husain Ali']);
+  assert.deepEqual(run('2033445').tours[0]?.people.length, 2);                 // the first digits of an ITS
+  assert.equal(run('#3556').tours[0]?.tourId, 3556);
+  assert.equal(run('tour 3556').tours[0]?.tourId, 3556);
+  assert.equal(run('flight IA 112').tours[0]?.tourId, 4000);
+  assert.deepEqual(run('3556, 4000').tours.map((t) => t.tourId).sort(), [3556, 4000]);
+  assert.deepEqual(run('Hussain').tours[0]?.people.map((p) => p.name), ['Husain Ali']);   // close spelling, when nothing matches exactly
+  assert.deepEqual(run('Fatima').tours[0]?.people.map((p) => p.name), ['Fatema Ali']);
+  assert.equal(run('Anwar').tours[0]?.tourId, 4000);
 });
 
 test('vajba can be switched off or counted by hand on one pick-up', () => {

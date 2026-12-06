@@ -10,7 +10,7 @@ import { cx } from './util.ts';
 
 interface Who { key: string; label: string; sub?: string; phone: string }
 
-/** Send one pick-up (to its drivers and staff) or the whole day (to the desk and KGS staff): open WhatsApp, or copy. */
+/** Send one pick-up (to its drivers and staff) or the whole day (to drivers and staff): open WhatsApp, or copy. */
 export function WhatsAppDialog({ board, waves, date, single, say, onClose }: { board: Board; waves: Wave[]; date: string; single: boolean; say: Say; onClose: () => void }) {
   const { t, lang } = useT();
   const s = board.settings;
@@ -21,7 +21,6 @@ export function WhatsAppDialog({ board, waves, date, single, say, onClose }: { b
   useEffect(() => setText(built), [built]);
 
   const people: Who[] = [];
-  if (s.whatsapp.number) people.push({ key: 'desk', label: t.waDefault, sub: s.whatsapp.number, phone: s.whatsapp.number });
   const drivers = new Map<string, Who>();
   for (const w of waves) for (const v of w.vehicles) if (v.driverPhone && waNumber(v.driverPhone)) drivers.set(waNumber(v.driverPhone), { key: 'd' + v.driverPhone, label: v.driver || v.driverPhone, sub: t.driver, phone: v.driverPhone });
   people.push(...[...drivers.values()].slice(0, single ? 12 : 6));
@@ -68,7 +67,6 @@ export function WhatsAppDialog({ board, waves, date, single, say, onClose }: { b
                 </button>
               ))}
             </div>
-            {!s.whatsapp.number && <p className="muted small" style={{ marginTop: 10 }}>{t.waNoNumber}</p>}
           </div>
           <div className="wa-main">
             <textarea className="wa-text" value={text} onChange={(e) => setText(e.target.value)} dir={msgLang === 'ar' ? 'rtl' : 'ltr'} aria-label={t.waEdit} spellCheck={false} />

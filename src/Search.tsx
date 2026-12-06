@@ -49,13 +49,6 @@ export function SearchTab({ board, goTo, openTour }: { board: Board; goTo: GoTo;
         {busy && <span className="spinner" aria-label={t.searching} />}
         {q && <button type="button" className="btn quiet icon-btn" onClick={() => { setQ(''); input.current?.focus(); }} aria-label={t.close}><Icon name="close" size={16} /></button>}
       </form>
-      {!q.trim() && (
-        <div className="hints">
-          <span className="muted">{t.searchTry}</span>
-          {t.searchHints.map((h) => <button key={h} className="chip" onClick={() => setQ(h)} dir="auto">{h}</button>)}
-          <span className="muted small kbd-hint"><kbd>/</kbd> {t.slash}</span>
-        </div>
-      )}
       {err && <div className="empty" role="alert">{err === 'offline' ? t.offline : err}</div>}
       {res && q.trim() && (
         <div aria-live="polite">

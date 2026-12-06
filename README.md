@@ -9,11 +9,12 @@ vehicles, seats and vajba packets each one needs. In English and Arabic, behind 
 - **Past days**: every day before yesterday is kept (the desk app's history was brought over on the first run);
   pick one from the clock button at the start of the day strip.
 - **Search**: a tour ID, NKERP reference, group, leader, zair name or ITS, flight, date ("6/12", "6 dec"), hotel,
-  driver or voucher. Each tour comes back with its whole stay, past and ahead.
+  driver or voucher. Each tour comes back with its whole stay, past and ahead. "ITS 2034…", "#3556", the first digits
+  of an ITS and several tours split by commas all work; a close spelling (Hussain, Husain) is tried when nothing matches exactly.
 - **Cars, Vajba, Zaereen**: private car bookings, vajba stock, and who travels on each movement.
 - **Accounts**: every vehicle and priced car for a date range in the accounts sheet format, with prices from
   Settings → Routes and prices; type vouchers and prices in place, print (A4 landscape) or download for Excel.
-- **Settings**: WhatsApp number and message language, the fleet (seats, cost, NIDA), routes and prices, hotels,
+- **Settings**: WhatsApp message language, the fleet (seats, cost, NIDA), routes and prices, hotels,
   drivers, contacts, planner timing, users who can sign in (admins only) and the sync log.
 
 **App:** https://najaf-transport.tmoosabhoy6.workers.dev

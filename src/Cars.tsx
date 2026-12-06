@@ -107,7 +107,6 @@ export function CarsTab({ board, run, say }: { board: Board; run: Run; say: Say 
             <div className="row-actions">
               <a className="btn wa solid" href={waLink(c.driverPhone, full(c))} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={16} />{t.waDriver}</a>
               <a className="btn wa" href={waLink(c.phone, full(c))} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={16} />{t.waPassenger}</a>
-              {s.whatsapp.number && <a className="btn wa" href={waLink(s.whatsapp.number, full(c))} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={16} />{t.waDesk}</a>}
               <button className="btn quiet" onClick={copy}><Icon name="copy" size={16} />{t.copy}</button>
             </div>
           </section>

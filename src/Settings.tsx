@@ -56,10 +56,6 @@ export function SettingsTab({ board, run, say, me }: { board: Board; run: Run; s
             <>
               <h3 className="title">{t.sNav.general}</h3>
               <div className="form" style={{ marginTop: 14 }}>
-                <label className="field">{t.waNumber}
-                  <input type="tel" inputMode="tel" dir="ltr" value={s.whatsapp.number} placeholder="+964 7…" onChange={(e) => set('whatsapp', { ...s.whatsapp, number: e.target.value })} />
-                  <small className="help">{t.waNumberHelp}</small>
-                </label>
                 <div className="field">{t.waLangDefault}
                   <div className="seg two" role="group" aria-label={t.waLangDefault}>
                     <button type="button" aria-pressed={s.whatsapp.lang === 'en'} onClick={() => set('whatsapp', { ...s.whatsapp, lang: 'en' })}>{t.english}</button>

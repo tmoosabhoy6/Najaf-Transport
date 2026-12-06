@@ -99,7 +99,7 @@ export interface Settings {
   hotels: Hotel[];
   drivers: Driver[];
   contacts: Contact[];         // KGS staff and others the day plan goes to on WhatsApp
-  whatsapp: { number: string; lang: 'en' | 'ar' };   // the number messages open to by default
+  whatsapp: { lang: 'en' | 'ar' };   // the language messages are written in by default
 }
 
 /** Planner kinds the desk starts with. Seats as the desk plans them; prices live in the routes. */
@@ -147,7 +147,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hotels: [],
   drivers: [],
   contacts: [],
-  whatsapp: { number: '', lang: 'en' },
+  whatsapp: { lang: 'en' },
 };
 
 export interface VehiclePlan {

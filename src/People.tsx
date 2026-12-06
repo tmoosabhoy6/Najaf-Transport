@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { choiceOf } from '../shared/plan.ts';
+import { fold, queryWords } from '../shared/search.ts';
 import { KINDS, type Choice, type Kind, type Leg } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
 import type { Derived, EditFn, Run } from './App.tsx';
@@ -118,9 +119,13 @@ export function ZaereenTab({ board, openTour }: { board: Board; openTour: (tourI
       .sort((a, b) => a.short.localeCompare(b.short, undefined, { numeric: true }))
       .map((t) => ({ t, legs: legs.get(t.tourId)!.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) }));
   }, [board.legs, board.tours, board.today]);
-  const needle = q.trim().toLowerCase();
-  const shown = needle ? tours.filter(({ t }) => [t.short, t.group, t.office, t.leader].some((v) => v?.toLowerCase().includes(needle)) ||
-    t.people?.some((p) => p.name.toLowerCase().includes(needle) || p.its.includes(needle))) : tours;
+  const needle = q.trim();
+  const words = needle ? queryWords(needle) : [];
+  // every word must match the tour, or one zair in it, by name or ITS
+  const shown = words.length ? tours.filter(({ t }) => {
+    const hay = fold([t.short, t.tourId, t.ref, t.group, t.office, t.leader].filter(Boolean).join(' | '));
+    return words.every((w) => hay.includes(w)) || (t.people ?? []).some((p) => { const n = fold(p.name); return words.every((w) => n.includes(w) || String(p.its).startsWith(w)); });
+  }) : tours;
   const changed = (id: number) => (board.tours[String(id)]?.people ?? []).filter((p) => Object.values(board.edits.people[String(p.id)] ?? {}).some((c) => c && c !== 'general')).length;
   const dayOf = (date: string) => { const p = dayParts(date, board.today, lang); return p.name === p.weekday ? `${p.weekday} ${p.date.split(' ')[0]}` : p.name; };
   return (
