@@ -4,8 +4,8 @@
  * feedback while someone edits).
  */
 import {
-  LUGGAGE_KINDS, type Choice, type Edits, type FleetSpec, type Kind, type Leg, type Settings, type TourInfo,
-  type VehiclePlan, type VehicleType, type Wave,
+  LUGGAGE_KINDS, type Choice, type Edits, type FleetSpec, type Kind, type Leg, type Settings, type TourInfo, type TransferKind,
+  type VehicleEdit, type VehiclePlan, type VehicleType, type Wave, type WaveEdit,
 } from './types.ts';
 
 /* ---------------- names ---------------- */
@@ -313,6 +313,7 @@ function vehicle(waveKey: string, n: number, auto: VehicleType, kind: Kind, s: S
     key, n, type, seats, allotted, seated: 0, vajba: 0, loads: [],
     manual: e.type != null || e.allotted != null,
     driver: e.driver, driverPhone: e.driverPhone, notes: e.notes, price: e.price, voucher: e.voucher, route: e.route, nida: e.nida,
+    dukhuliya: e.dukhuliya, extra: e.extra,
   };
 }
 
@@ -336,3 +337,110 @@ export const liveTime = (f?: { actual?: string; estimated?: string; scheduled?: 
 /** The Board key of a flight check. */
 export const flightKey = (flight: string, date: string, kind: string) =>
   `${flightNumber(flight) ?? flight.replace(/\s+/g, '').toUpperCase()}|${date}|${kind === 'arrival' ? 'arrival' : 'departure'}`;
+
+/* ---------------- Najaf ↔ Karbala transfer times ---------------- */
+
+const isHHMM = (t?: string): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+
+/**
+ * Every Najaf ↔ Karbala transfer at the desk's fixed time (Settings → Planner: to Najaf 08:30, to Karbala 10:30).
+ * NKERP's own sub-venue time is kept on the leg as nkerpTime. A blank setting keeps NKERP's time.
+ */
+export function withTransferTimes(legs: Leg[], times: Partial<Record<TransferKind, string>> | undefined): Leg[] {
+  return legs.map((l) => {
+    if (l.kind !== 'toKarbala' && l.kind !== 'fromKarbala') return l;
+    const fixed = times?.[l.kind];
+    const nkerp = l.nkerpTime ?? l.time;
+    if (!isHHMM(fixed)) return l.nkerpTime ? { ...l, time: l.nkerpTime, nkerpTime: undefined } : l;
+    return fixed === nkerp && !l.nkerpTime ? l : { ...l, time: fixed, nkerpTime: nkerp };
+  });
+}
+
+/**
+ * When the transfer times change, the Karbala pick-ups get new keys (a pick-up without a flight is keyed by its time).
+ * Move what the desk set on the old pick-ups (vehicle mix, drivers, prices, vouchers, vajba) to the pick-up their tours
+ * are now in. Several old pick-ups that fall together keep all their vehicles.
+ */
+export function rekeyTransfers(before: Leg[], after: Leg[], tours: Record<string, TourInfo>, edits: Edits, settings: Settings): { edits: Edits; moved: number } {
+  const isT = (w: Wave) => w.kind === 'toKarbala' || w.kind === 'fromKarbala';
+  const old = plan({ legs: before, tours, edits, settings }).waves.filter(isT);
+  const now = plan({ legs: after, tours, edits: { ...edits, waves: {}, vehicles: {}, pins: {} }, settings }).waves.filter(isT);
+  const newOf = new Map<string, string>();
+  for (const w of now) for (const k of w.legKeys) newOf.set(k, w.key);
+  const next: Edits = structuredClone(edits);
+  const hasEdits = (key: string) => Boolean(edits.waves[key]) || Object.keys(edits.vehicles).some((k) => k.startsWith(key + '#'));
+  const groups = new Map<string, Wave[]>();
+  for (const w of old) {
+    const target = newOf.get(w.legKeys[0]);
+    if (target) (groups.get(target) ?? groups.set(target, []).get(target)!).push(w);
+  }
+  let moved = 0;
+  for (const [target, sources] of groups) {
+    // nothing to move: every old pick-up already has the new key, or none of them was edited
+    if (sources.every((w) => w.key === target) || !sources.some((w) => hasEdits(w.key))) continue;
+    sources.sort((a, b) => a.time.localeCompare(b.time));
+    const we: WaveEdit = {};
+    const vajba = sources.map((w) => edits.waves[w.key]?.vajba).find((v) => v !== undefined);
+    if (vajba !== undefined) we.vajba = vajba;
+    if (sources.length === 1 && edits.waves[sources[0].key]?.vajbaCount != null) we.vajbaCount = edits.waves[sources[0].key].vajbaCount;
+    // what the desk typed on each old vehicle (driver, price, voucher …), without a kind change, which the count carries
+    const kept = (v: VehiclePlan) => {
+      const { type: _type, ...rest } = edits.vehicles[v.key] ?? {};
+      return Object.keys(rest).length ? rest : null;
+    };
+    const edited = sources.flatMap((w) => w.vehicles.filter((v) => kept(v)));
+    // a mix the desk fixed is kept whole (all the vehicles of every old pick-up). Otherwise the planner chooses for the
+    // pax now together; if the vehicles already booked (a driver, a voucher …) are not all in its choice, those are
+    // fixed and the planner adds the cheapest vehicles for whoever is left (a fixed mix too small is topped up)
+    let count: Record<string, number> | undefined;
+    if (sources.some((w) => edits.waves[w.key]?.count)) {
+      count = {};
+      for (const w of sources) for (const v of w.vehicles) count[v.type] = (count[v.type] ?? 0) + 1;
+    } else {
+      const have: Record<string, number> = {};
+      for (const v of now.find((w) => w.key === target)?.vehicles ?? []) have[v.type] = (have[v.type] ?? 0) + 1;
+      const booked: Record<string, number> = {};
+      for (const v of edited) booked[v.type] = (booked[v.type] ?? 0) + 1;
+      if (Object.entries(booked).some(([t, k]) => k > (have[t] ?? 0))) count = booked;
+    }
+    if (count && Object.keys(count).length) we.count = count;
+    // the new pick-up's vehicle slots by kind: from the fixed mix in fleet order, or as the planner numbered them
+    const slots: Record<string, number[]> = {};
+    if (count) {
+      let n = 0;
+      for (const t of [...fleetTypes(settings), ...Object.keys(count).filter((t) => !settings.fleet[t])]) for (let i = 0; i < (count[t] ?? 0); i++) (slots[t] ??= []).push(++n);
+    } else {
+      for (const v of now.find((w) => w.key === target)?.vehicles ?? []) (slots[v.type] ??= []).push(Number(v.key.split('#').pop()));
+    }
+    const vehicles: Record<string, VehicleEdit> = {};
+    for (const v of edited) {
+      const slot = slots[v.type]?.shift();
+      if (slot) vehicles[`${target}#${slot}`] = kept(v)!;
+    }
+    for (const w of [...sources, { key: target, legKeys: [] as string[] }]) {
+      delete next.waves[w.key];
+      for (const k of Object.keys(next.vehicles)) if (k.startsWith(w.key + '#')) delete next.vehicles[k];
+      for (const k of w.legKeys) delete next.pins[k];
+    }
+    if (Object.keys(we).length) next.waves[target] = we;
+    Object.assign(next.vehicles, vehicles);
+    moved += sources.filter((w) => w.key !== target).length;
+  }
+  return { edits: next, moved };
+}
+
+/* ---------------- dukhuliya (airport entry fee) ---------------- */
+
+/** The airport entry fee for one vehicle on a pick-up: departures to an airport with a rate for its kind, unless switched off. */
+export function dukhuliyaOf(s: Pick<Settings, 'dukhuliya'>, w: Pick<Wave, 'kind' | 'place'>, v: Pick<VehiclePlan, 'type' | 'dukhuliya'>): number {
+  if (w.kind !== 'departure' || v.dukhuliya === false) return 0;
+  const rate = dukhuliyaRate(s, w.place, v.type);
+  return rate ?? 0;
+}
+
+/** The rate a vehicle kind pays at an airport (Settings → Routes and prices → Dukhuliya), if one is set. */
+export function dukhuliyaRate(s: Pick<Settings, 'dukhuliya'>, place: string, type: VehicleType): number | undefined {
+  const row = (s.dukhuliya ?? []).find((d) => d.place.trim().toLowerCase() === (place || '').trim().toLowerCase());
+  const p = row?.prices?.[type];
+  return typeof p === 'number' && p > 0 ? p : undefined;
+}

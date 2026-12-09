@@ -7,15 +7,17 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { accountRows, type AccountDay } from '../shared/accounts.ts';
-import { diffMin, fleetTypes, flightKey, flightNumber, groupName, legSeats, plan, shortRef, specOf, type LegSeats } from '../shared/plan.ts';
+import {
+  diffMin, fleetTypes, flightKey, flightNumber, groupName, legSeats, plan, rekeyTransfers, shortRef, specOf, withTransferTimes, type LegSeats,
+} from '../shared/plan.ts';
 import { searchTours, type Move, type TourDoc } from '../shared/search.ts';
 import {
-  DEFAULT_SETTINGS, EMPTY_EDITS, KINDS, VEHICLE_ICONS, type BoardState, type CarBooking, type DayRecord, type DayView, type Edits,
-  type FleetSpec, type FlightStatus, type Leg, type Me, type Settings, type StockItem, type SyncEvent, type SyncState, type TourInfo,
-  type User, type Wave,
+  ACCOUNT_COLUMNS, DEFAULT_SETTINGS, EMPTY_EDITS, KINDS, ROLES, VEHICLE_ICONS, type BoardState, type CarBooking, type DayRecord, type DayView,
+  type Edits, type FleetSpec, type FlightStatus, type Leg, type Me, type Role, type Settings, type StockItem, type SyncEvent, type SyncState,
+  type TourInfo, type User, type Wave,
 } from '../shared/types.ts';
 import {
-  allowed, appLogin, checkPassword, clearCookie, hashPassword, hashToken, newToken, readCookie, seal, SESSION_DAYS, setCookie, unseal,
+  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, readCookie, seal, SESSION_DAYS, setCookie, unseal,
   type Session, type StoredLogin, type StoredUser,
 } from './auth.ts';
 import { deskCar, deskDates, deskLegs, mergeLists, strayKinds, waveFor, type DeskAlloc, type DeskExport } from './desk.ts';
@@ -56,7 +58,9 @@ const today = (t = Date.now()) => localNow(t).slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 const range = (from: string, to: string) => { const out: string[] = []; for (let d = from; d <= to && out.length < 800; d = addDays(d, 1)) out.push(d); return out; };
 const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d);
-const SYSTEM: Me = { user: 'sync', name: 'Sync', admin: true };
+const SYSTEM: Me = { user: 'sync', name: 'Sync', admin: true, role: 'admin' };
+/** A user's role: kept on the user, or (users made before roles) admin / desk from the admin tick. */
+const roleOf = (u: { role?: Role; admin: boolean }): Role => (u.role && ROLES.includes(u.role) ? u.role : u.admin ? 'admin' : 'desk');
 const LIST_NAMES: ListName[] = ['arrival', 'departure', 'transfer'];
 
 const SEED_STOCK = (on: string): StockItem[] => [
@@ -126,12 +130,15 @@ export class Transport extends DurableObject<Env> {
     return {
       ...DEFAULT_SETTINGS, ...s, fleet: s.fleet && Object.keys(s.fleet).length ? s.fleet : DEFAULT_SETTINGS.fleet,
       whatsapp: { ...DEFAULT_SETTINGS.whatsapp, ...(s.whatsapp ?? {}) },
+      transferTimes: s.transferTimes ?? DEFAULT_SETTINGS.transferTimes,
+      dukhuliya: s.dukhuliya ?? DEFAULT_SETTINGS.dukhuliya,
+      columns: { hidden: s.columns?.hidden ?? DEFAULT_SETTINGS.columns.hidden, custom: s.columns?.custom ?? [] },
     };
   }
 
   private edits(): Edits {
     const e = this.get<Partial<Edits>>('edits', {});
-    return { ...EMPTY_EDITS, ...e, hotels: e.hotels ?? {} } as Edits;
+    return { ...EMPTY_EDITS, ...e, hotels: e.hotels ?? {}, tourPhones: e.tourPhones ?? {} } as Edits;
   }
 
   private tours() { return this.get<Record<string, TourRecord>>('tours', {}); }
@@ -157,17 +164,19 @@ export class Transport extends DurableObject<Env> {
     if (s.kind === 'user' && !u) return null;
     // so is anyone whose APP_LOGINS entry was taken out
     if (s.kind === 'app' && !(this.env.APP_LOGINS ?? '').split(',').some((e) => e.split(':')[0]?.trim().toLowerCase() === s.user.toLowerCase())) return null;
-    return { ...s, admin: u ? u.admin : s.admin };
+    const role = u ? roleOf(u) : s.role ?? (s.admin ? 'admin' : 'desk');
+    return { ...s, role, admin: role === 'admin' };
   }
 
-  private async startSession(user: string, name: string, admin: boolean, kind: Session['kind']) {
+  private async startSession(user: string, name: string, role: Role, kind: Session['kind']) {
     const token = newToken();
     const sessions = this.get<Record<string, Session>>('sessions', {});
     for (const [k, s] of Object.entries(sessions)) if (s.exp < Date.now()) delete sessions[k];
-    sessions[await hashToken(token)] = { user, name, admin, kind, at: Date.now(), exp: Date.now() + SESSION_DAYS * DAY };
+    const admin = role === 'admin';
+    sessions[await hashToken(token)] = { user, name, admin, role, kind, at: Date.now(), exp: Date.now() + SESSION_DAYS * DAY };
     this.put('sessions', sessions);
     this.log('info', `${name} signed in`);
-    return json({ user, name, admin }, 200, { 'Set-Cookie': setCookie(token) });
+    return json({ user, name, admin, role } satisfies Me, 200, { 'Set-Cookie': setCookie(token) });
   }
 
   /** The NKERP login the sync uses: the most recent one that still works. */
@@ -195,11 +204,11 @@ export class Transport extends DurableObject<Env> {
     if (u) {
       if (!(await checkPassword(u, password))) { wrong(); return json({ error: 'Wrong user name or password', code: 'wrong' }, 401); }
       this.fails.delete(ip);
-      return this.startSession(u.id, u.name, u.admin, 'user');
+      return this.startSession(u.id, u.name, roleOf(u), 'user');
     }
     // 2. an app-only login kept as a secret (APP_LOGINS)
     const appName = appLogin(id, password, this.env.APP_LOGINS);
-    if (appName) { this.fails.delete(ip); return this.startSession(id, appName, true, 'app'); }
+    if (appName) { this.fails.delete(ip); return this.startSession(id, appName, 'admin', 'app'); }
     // 3. an NKERP login: checked against NKERP, then kept (sealed) for the once-a-minute sync
     if (!allowed(id, this.env.ALLOWED_LOGINS)) return json({ error: 'This user may not open Najaf Transport', code: 'denied' }, 403);
     let who: { user: string; name: string };
@@ -215,18 +224,18 @@ export class Transport extends DurableObject<Env> {
     this.cred = { id, password };
     this.nkerp.reset();
     if (!this.get<SyncState>('sync', {}).nkerpOk) this.ctx.waitUntil(this.tick(true));
-    return this.startSession(id, who.name || id, true, 'nkerp');
+    return this.startSession(id, who.name || id, 'admin', 'nkerp');
   }
 
   /* ---------- the board ---------- */
 
-  /** Every movement NKERP and NJF - 26 have for these dates. */
-  private liveLegs(from: string, to: string): Leg[] {
+  /** Every movement NKERP and NJF - 26 have for these dates; Karbala transfers at the desk's fixed times (or NKERP's, with raw). */
+  private liveLegs(from: string, to: string, times: Settings['transferTimes'] | null = this.settings().transferTimes): Leg[] {
     const lists = this.get<Record<string, ListCache>>('lists', {});
     const legs: Leg[] = [];
     for (const [k, v] of Object.entries(lists)) {
       const date = k.split('/')[0];
-      if (date >= from && date <= to) legs.push(...v.legs);
+      if (date >= from && date <= to) legs.push(...(times ? withTransferTimes(v.legs, times) : v.legs));
     }
     // Atraf: NJF - 26 for every date it has a block for (live dates, clocks and pax); NKERP only beyond it
     const njf = this.get<NjfCache | null>('njf', null);
@@ -236,7 +245,29 @@ export class Transport extends DurableObject<Env> {
     return legs.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.kind.localeCompare(b.kind) || a.short.localeCompare(b.short));
   }
 
+  /**
+   * The Karbala transfer times changed (Settings, or this version's first run): move what the desk set on the old
+   * pick-ups to the pick-ups at the new time, so vehicles, drivers and vouchers stay with their tours.
+   */
+  private applyTransferTimes() {
+    const s = this.settings();
+    const want = JSON.stringify(s.transferTimes ?? {});
+    const was = this.get<string | null>('transferTimesApplied', null);
+    if (was === want) return;
+    const t = today();
+    const raw = this.liveLegs(addDays(t, -1), addDays(t, s.daysAhead), null);
+    const before = withTransferTimes(raw, was ? JSON.parse(was) : {});
+    const after = withTransferTimes(raw, s.transferTimes);
+    const { edits, moved } = rekeyTransfers(before, after, this.tours(), this.edits(), s);
+    if (moved) {
+      this.put('edits', edits);
+      this.log('info', `Karbala transfers now at ${s.transferTimes.fromKarbala || 'NKERP time'} (to Najaf) and ${s.transferTimes.toKarbala || 'NKERP time'} (to Karbala); vehicles and drivers of ${moved} pick-ups moved with them`);
+    }
+    this.put('transferTimesApplied', want);
+  }
+
   board(me: Me = SYSTEM): BoardState & { derived: ReturnType<typeof plan> } {
+    this.applyTransferTimes();
     const s = this.settings();
     const t = today();
     const from = addDays(t, -1), to = addDays(t, s.daysAhead);
@@ -835,15 +866,17 @@ export class Transport extends DurableObject<Env> {
     }
     const session = await this.session(req);
     if (!session) return json({ error: 'Sign in to open Najaf Transport', auth: true }, 401);
-    const me: Me = { user: session.user, name: session.name, admin: session.admin };
+    const me: Me = { user: session.user, name: session.name, admin: session.admin, role: session.role ?? (session.admin ? 'admin' : 'desk') };
     if (path === 'session') return json(me);
 
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) as any : {};
+    // A vajba login sees the vajba stock and each pick-up's vajba packets, and can change only those.
+    if (me.role === 'vajba' && !vajbaMay(path, req.method, body)) return json({ error: 'This login can only add vajba', code: 'vajba' }, 403);
     const reply = () => {
       const b = this.board(me);
       const { usedSince, neededFor } = this.stockMath(b);
       const { derived, ...rest } = b;
-      return json({ ...rest, usedSince, neededFor });
+      return json(me.role === 'vajba' ? vajbaOnly({ ...rest, usedSince, neededFor }) : { ...rest, usedSince, neededFor });
     };
     const after = () => { if (this.sheetClient()) this.ctx.waitUntil(this.syncSheet(false).catch((e) => this.log('error', `Sheet: ${(e as Error).message}`))); };
 
@@ -878,13 +911,15 @@ export class Transport extends DurableObject<Env> {
       if ('price' in body) v.price = body.price === null || body.price === '' ? undefined : num(body.price, 0, 100_000_000);
       if ('route' in body) v.route = txt(body.route, 20).toUpperCase() || undefined;
       if ('nida' in body) v.nida = Boolean(body.nida) || undefined;
+      if ('dukhuliya' in body) v.dukhuliya = body.dukhuliya === false ? false : undefined;
+      const extra = body.extra && typeof body.extra === 'object' ? cleanExtra(body.extra) : null;
       const e = this.edits();
       const cars = this.get<CarBooking[]>('cars', []);
       for (const k of keys) {
         if (k.startsWith('car:')) {
           const c = cars.find((x) => x.id === k.slice(4));
-          if (c) Object.assign(c, v, { price: 'price' in v ? v.price : c.price });
-        } else e.vehicles[k] = clean({ ...e.vehicles[k], ...v });
+          if (c) Object.assign(c, v, { price: 'price' in v ? v.price : c.price }, extra ? { extra: mergeExtra(c.extra, extra) } : {});
+        } else e.vehicles[k] = clean({ ...e.vehicles[k], ...v, ...(extra ? { extra: mergeExtra(e.vehicles[k]?.extra, extra) } : {}) });
       }
       this.put('edits', e);
       this.put('cars', cars.map((c) => clean(c as unknown as Record<string, unknown>) as unknown as CarBooking));
@@ -908,6 +943,10 @@ export class Transport extends DurableObject<Env> {
           if (Object.keys(w).length) e.waves[key] = w; else delete e.waves[key];
         }
       } else if (type === 'vehicle') e.vehicles[key] = clean({ ...e.vehicles[key], ...v });
+      else if (type === 'tourPhone') {
+        const phone = txt(v, 30);
+        if (phone) e.tourPhones[key] = phone; else delete e.tourPhones[key];
+      }
       else if (type === 'hotel') {
         // key: one tour (3556) or several, comma separated (every tour on a pick-up)
         for (const short of key.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 80)) {
@@ -981,16 +1020,19 @@ export class Transport extends DurableObject<Env> {
           const password = typeof body.password === 'string' ? body.password : '';
           if (!u && password.length < 6) return json({ error: 'Give the new user a password of 6 characters or more' }, 400);
           if (password && password.length < 6) return json({ error: 'Passwords are 6 characters or more' }, 400);
+          const role: Role = ROLES.includes(body.role) ? body.role
+            : body.admin !== undefined ? (body.admin ? 'admin' : 'desk') : u ? roleOf(u) : 'desk';
+          if (k === me.user.toLowerCase() && role !== 'admin' && u && roleOf(u) === 'admin') return json({ error: 'You cannot take away your own admin' }, 400);
           users[k] = {
             ...(u ?? { createdAt: Date.now(), by: me.name }), id: u?.id ?? id, name: txt(body.name, 60) || u?.name || id,
-            admin: body.admin === undefined ? u?.admin ?? false : Boolean(body.admin),
+            admin: role === 'admin', role,
             ...(password ? await hashPassword(password) : { salt: u!.salt, hash: u!.hash }),
           } as StoredUser;
         }
         this.put('users', users);
         this.log('info', `${me.name} ${body.remove ? 'removed' : 'saved'} the user ${id}`);
       }
-      const list: User[] = Object.values(users).map(({ id, name, admin, createdAt, by }) => ({ id, name, admin, createdAt, by }))
+      const list: User[] = Object.values(users).map((u) => ({ id: u.id, name: u.name, admin: roleOf(u) === 'admin', role: roleOf(u), createdAt: u.createdAt, by: u.by }))
         .sort((a, b) => a.name.localeCompare(b.name));
       const nkerp = Object.values(this.get<Record<string, StoredLogin>>('logins', {})).map((l) => ({ id: l.id, at: l.at, failed: Boolean(l.failedAt), sync: this.cred?.id === l.id }));
       return json({ users: list, nkerp, appLogins: (this.env.APP_LOGINS ?? '').split(',').map((x) => x.split(':')[0].trim()).filter(Boolean) });
@@ -999,7 +1041,35 @@ export class Transport extends DurableObject<Env> {
   }
 }
 
+/* ---------------- the vajba login ---------------- */
+
+/** The board as a vajba login sees it: pick-ups with their packets, and the stock; no names, phones, drivers or prices. */
+function vajbaOnly<T extends BoardState>(b: T): T {
+  const s = b.settings;
+  return {
+    ...b,
+    legs: [], tours: {}, flights: {}, cars: [], log: [], firstSeen: {}, history: [],
+    edits: { ...EMPTY_EDITS, waves: Object.fromEntries(Object.entries(b.edits.waves).map(([k, w]) => [k, { vajba: w.vajba, vajbaCount: w.vajbaCount }])) },
+    settings: { ...s, routes: [], hotels: [], drivers: [], contacts: [], dukhuliya: [] },
+    waves: b.waves.map((w) => ({ ...w, vehicles: w.vehicles.map((v) => ({ key: v.key, n: v.n, type: v.type, seats: v.seats, allotted: v.allotted,
+      seated: v.seated, vajba: v.vajba, loads: [], manual: v.manual })) })),
+    sync: { lastRun: b.sync.lastRun, lastOk: b.sync.lastOk, nkerpOk: b.sync.nkerpOk, running: b.sync.running },
+  };
+}
+
 /* ---------------- input checks ---------------- */
+
+/** The desk's own accounts columns: column id -> text, blank values dropped. */
+function cleanExtra(x: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(x).slice(0, 30)) { const key = txt(k, 40); if (key) out[key] = txt(v, 120); }
+  return out;
+}
+function mergeExtra(was: Record<string, string> | undefined, x: Record<string, string>) {
+  const m = { ...(was ?? {}), ...x };
+  for (const k of Object.keys(m)) if (!m[k]) delete m[k];
+  return Object.keys(m).length ? m : undefined;
+}
 
 function clean<T extends Record<string, unknown>>(o: T): T {
   for (const k of Object.keys(o)) if (o[k] === undefined || o[k] === null || o[k] === '') delete o[k];
@@ -1045,6 +1115,15 @@ function cleanSettings(s: Settings): Settings | string {
     drivers: list(s.drivers, 'D', (d) => ({ ar: txt(d.ar, 80), phone: txt(d.phone, 30), car: txt(d.car, 60) })),
     contacts: list(s.contacts, 'P', (c) => ({ role: txt(c.role, 60), phone: txt(c.phone, 30) })),
     whatsapp: { lang: s.whatsapp?.lang === 'ar' ? 'ar' : 'en' },
+    transferTimes: Object.fromEntries((['toKarbala', 'fromKarbala'] as const).map((k) => [k, /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s.transferTimes?.[k] ?? '')) ? s.transferTimes[k] : ''])),
+    dukhuliya: (s.dukhuliya ?? []).map((d) => ({
+      place: txt(d?.place, 60),
+      prices: Object.fromEntries(Object.entries(d?.prices ?? {}).filter(([k, p]) => fleet[k] && Number(p) > 0).map(([k, p]) => [k, Math.round(num(p, 0, 100_000_000))])),
+    })).filter((d) => d.place).slice(0, 20),
+    columns: {
+      hidden: [...new Set((s.columns?.hidden ?? []).filter((c) => (ACCOUNT_COLUMNS as readonly string[]).includes(c)))],
+      custom: (s.columns?.custom ?? []).map((c) => ({ id: txt(c?.id, 40) || id('X'), name: txt(c?.name, 40) })).filter((c) => c.name).slice(0, 12),
+    },
   };
 }
 

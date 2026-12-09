@@ -2,8 +2,8 @@
  * WhatsApp messages, in English or Arabic: one pick-up (route) for drivers and staff, the whole day, and a private car.
  * Built from the plan, so they always say what the board says.
  */
-import { pickupTime, specOf } from './plan.ts';
-import type { CarBooking, Kind, Leg, Settings, Wave } from './types.ts';
+import { choiceOf, pickupTime, specOf } from './plan.ts';
+import type { CarBooking, Edits, Kind, Leg, Settings, TourInfo, Wave } from './types.ts';
 
 export type Lang = 'en' | 'ar';
 
@@ -15,6 +15,10 @@ const W = {
     driver: 'Driver', noDriver: 'driver not set', vajba: 'Vajba', packets: 'packets', packet: 'packet', priv: 'private', notGoing: 'not going', luggage: 'luggage',
     none: 'Nothing moves on this day.', day: 'Day plan', city: 'City car', intercity: 'Intercity car', pick: 'Pick-up', drop: 'Drop',
     passenger: 'Passenger', tour: 'Tour', car: 'Car', staff: 'Musaid / staff', note: 'Note', place: 'Place', leader: 'leader',
+    ready: 'Be ready at the hotel', readyAt: 'Be ready at', meetAt: 'Our team meets you after landing, at about', leaves: 'Leaves',
+    yourVehicle: 'Your vehicle', yourVehicles: 'Your vehicles', zaereen: 'Zaereen', notTravelling: 'Not travelling', privately: 'Travelling privately', hotel: 'Hotel',
+    vajbaGiven: 'A vajba packet is given in the vehicle.', luggageNote: 'Please keep your passports and tickets with you.',
+    salaam: 'Salaam. Your transport:',
   },
   ar: {
     title: 'نقل النجف', arrival: 'وصول', departure: 'مغادرة', toKarbala: 'النجف ← كربلاء', fromKarbala: 'كربلاء ← النجف',
@@ -23,6 +27,10 @@ const W = {
     driver: 'السائق', noDriver: 'لم يُحدد السائق', vajba: 'الوجبات', packets: 'وجبة', packet: 'وجبة', priv: 'خاص', notGoing: 'لا يذهبون', luggage: 'حقائب',
     none: 'لا توجد تنقلات في هذا اليوم.', day: 'برنامج اليوم', city: 'سيارة داخل المدينة', intercity: 'سيارة بين المدن', pick: 'الاستلام', drop: 'التوصيل',
     passenger: 'الراكب', tour: 'الجولة', car: 'السيارة', staff: 'المساعد / الكادر', note: 'ملاحظة', place: 'المكان', leader: 'المسؤول',
+    ready: 'كونوا جاهزين في الفندق', readyAt: 'كونوا جاهزين الساعة', meetAt: 'يستقبلكم فريقنا بعد الهبوط، حوالي الساعة', leaves: 'الانطلاق',
+    yourVehicle: 'مركبتكم', yourVehicles: 'مركباتكم', zaereen: 'الزائرون', notTravelling: 'لا يسافرون', privately: 'يسافرون بشكل خاص', hotel: 'الفندق',
+    vajbaGiven: 'تُعطى وجبة في المركبة.', luggageNote: 'يرجى الاحتفاظ بجوازات السفر والتذاكر معكم.',
+    salaam: 'السلام عليكم. تفاصيل النقل:',
   },
 } as const;
 
@@ -137,3 +145,67 @@ export const waLink = (phone: string | undefined, text: string) => {
   const n = waNumber(phone);
   return n ? `https://wa.me/${n}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`;
 };
+
+/** What a message to zaereen needs besides the plan: who is in each tour, and who was crossed out. */
+export interface ZaereenContext extends MessageContext { tours: Record<string, TourInfo>; edits: Pick<Edits, 'people'> }
+
+/**
+ * The arrival / departure (or Karbala, Atraf) list for one tour, to send to its zaereen or their leader: when to be ready,
+ * where, the flight, their vehicle and driver, the hotel, and the names of those travelling. Zaereen crossed out as
+ * not travelling, or travelling privately, are listed apart.
+ */
+export function zaereenMessage(tourId: number, waves: Wave[], ctx: ZaereenContext, lang: Lang): string {
+  const t = W[lang];
+  const s = ctx.settings;
+  const byKey = new Map(ctx.legs.map((l) => [l.key, l]));
+  const mine = waves.map((w) => ({ w, legs: w.legKeys.map((k) => byKey.get(k)).filter((l): l is Leg => Boolean(l && l.tourId === tourId)) }))
+    .filter((x) => x.legs.length).sort((a, b) => (a.w.date + a.w.time).localeCompare(b.w.date + b.w.time));
+  const tour = ctx.tours[String(tourId)];
+  const first = mine[0]?.legs[0];
+  if (!first) return '';
+  const out = [`*${t.title} · ${[...new Set(mine.map((x) => t[x.w.kind as Kind]))].join(' / ')}*`,
+    `${t.tour} ${first.short} · ${first.group}${first.leader ? ` · ${t.leader} ${first.leader}` : ''}`, '', t.salaam];
+  const hotelId = ctx.hotels[first.short];
+  const hotel = hotelId ? nm(s.hotels.find((h) => h.id === hotelId), lang) || hotelId : '';
+  for (const { w, legs } of mine) {
+    const leg = legs[0];
+    const when = pickupTime(w, s);
+    out.push('', `*${dayLabel(w.date, lang)} · ${t[w.kind as Kind]}*`);
+    const where = [placeName(w.place, lang), leg.flight].filter(Boolean).join(' · ');
+    if (w.kind === 'departure') {
+      if (where) out.push(`✈️ ${t.flies}: ${where} · ${clock12(leg.time, lang)}`);
+      out.push(`🕒 ${hotel ? `${t.ready} (${hotel})` : t.readyAt}: *${clock12(when ?? leg.time, lang)}*`);
+    } else if (w.kind === 'arrival') {
+      if (where) out.push(`✈️ ${t.lands}: ${where} · ${clock12(leg.time, lang)}`);
+      if (when) out.push(`🤝 ${t.meetAt} ${clock12(when, lang)}`);
+      if (hotel) out.push(`🏨 ${t.hotel}: ${hotel}`);
+    } else {
+      out.push(`🕒 ${t.leaves}: *${clock12(leg.time, lang)}*${hotel && w.kind !== 'fromKarbala' ? ` · ${hotel}` : ''}`);
+      if (w.kind === 'fromKarbala' && hotel) out.push(`🏨 ${t.hotel}: ${hotel}`);
+    }
+    // the vehicles carrying this tour, with their drivers
+    const rides: string[] = [];
+    for (const v of w.vehicles) {
+      const load = v.loads.filter((x) => legs.some((l) => l.key === x.legKey)).reduce((a, x) => a + x.count, 0);
+      if (!load) continue;
+      const drv = v.driver ? ` · ${t.driver} ${v.driver}${v.driverPhone ? ` ${v.driverPhone}` : ''}` : '';
+      rides.push(`${nm(specOf(s, v.type), lang)} ${v.n} (${load} ${load === 1 ? t.seat : t.seats})${drv}`);
+    }
+    if (rides.length === 1) out.push(`🚌 ${t.yourVehicle}: ${rides[0]}`);
+    else if (rides.length) out.push(`🚌 ${t.yourVehicles}:`, ...rides.map((r) => `   • ${r}`));
+    if (w.vajba) out.push(t.vajbaGiven);
+  }
+  // names: who travels, who was crossed out, who goes privately (by the first movement's ticks)
+  const people = tour?.people ?? [];
+  if (people.length) {
+    const kind = first.kind;
+    const go = people.filter((p) => choiceOf(ctx.edits as Edits, p.id, kind) === 'general');
+    const off = people.filter((p) => choiceOf(ctx.edits as Edits, p.id, kind) === 'none');
+    const priv = people.filter((p) => choiceOf(ctx.edits as Edits, p.id, kind) === 'private');
+    out.push('', `*${t.zaereen} (${go.length})*`, ...go.map((p, i) => `${i + 1}. ${p.name}`));
+    if (priv.length) out.push('', `*${t.privately} (${priv.length})*`, ...priv.map((p) => `• ${p.name}`));
+    if (off.length) out.push('', `*${t.notTravelling} (${off.length})*`, ...off.map((p) => `✕ ${p.name}`));
+  }
+  if (mine.some((x) => x.w.kind === 'departure')) out.push('', t.luggageNote);
+  return out.join('\n');
+}

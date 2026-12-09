@@ -16,6 +16,19 @@ vehicles, seats and vajba packets each one needs. In English and Arabic, behind 
   Settings → Routes and prices; type vouchers and prices in place, print (A4 landscape) or download for Excel.
 - **Settings**: WhatsApp message language, the fleet (seats, cost, NIDA), routes and prices, hotels,
   drivers, contacts, planner timing, users who can sign in (admins only) and the sync log.
+- **Najaf ↔ Karbala transfers** leave at fixed times (Settings → Planner): to Najaf 08:30, to Karbala 10:30.
+  The board shows NKERP's own time beside each tour. When the times change, drivers, vouchers and vehicles
+  already set move to the pick-up at the new time.
+- **Who travels**: a tour's Zaereen button opens a grid of its zaereen by movement. Click a box to cross out a
+  zair who will not travel (Atraf or any movement); they lose their seat and vajba packet.
+- **Dukhuliya** (airport entry fee): rates per airport and vehicle kind in Settings → Routes and prices. It is
+  added on departures only, per vehicle (a tick on each vehicle switches it off), and has its own accounts column.
+- **Zaereen list**: WhatsApp → Message for "Zaereen" → pick a tour. It sends the tour its pick-up time, flight,
+  vehicles and names (and who is not travelling) to the tour's WhatsApp number, the leader, or a group chosen in WhatsApp.
+- **Columns** (Settings → Columns): show or hide the accounts sheet's columns, and add your own, typed per line.
+  The vehicle kinds (price columns) are added or removed in Settings → Vehicles.
+- **Access** (Settings → Users): Admin, Desk, or Vajba only. A Vajba-only login sees just the Vajba page (stock,
+  and packets on each pick-up); the Worker refuses anything else from it.
 
 **App:** https://najaf-transport.tmoosabhoy6.workers.dev
 **Sheet:** [Najaf Transport Board](https://docs.google.com/spreadsheets/d/1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4/edit)

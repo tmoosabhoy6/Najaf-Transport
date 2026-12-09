@@ -141,8 +141,26 @@ export class Nkerp {
       infant: Boolean(a.IsInfant),
       lead: Boolean(a.IsLead),
       family: a.FamilyName ? String(a.FamilyName) : undefined,
+      phone: phoneOf(a),
     }));
   }
+}
+
+/**
+ * An applicant's mobile / WhatsApp number. NKERP's field name is not fixed across its screens, so any field named like a
+ * mobile, phone, contact or WhatsApp number that holds 7 or more digits is taken (on the applicant, then on its user).
+ */
+export function phoneOf(a: Rec): string | undefined {
+  for (const rec of [a, a?.User]) {
+    if (!rec || typeof rec !== 'object') continue;
+    const keys = Object.keys(rec).filter((k) => /mobile|whats\s*app|phone|contact\s*no|contactnumber/i.test(k) && !/code|country|emergency|verif/i.test(k) && !/^Is[A-Z]/.test(k))
+      .sort((x, y) => Number(/whats|mobile/i.test(y)) - Number(/whats|mobile/i.test(x)));
+    for (const k of keys) {
+      const v = rec[k];
+      if ((typeof v === 'string' || typeof v === 'number') && String(v).replace(/\D/g, '').length >= 7) return String(v).replace(/\s+/g, ' ').trim();
+    }
+  }
+  return undefined;
 }
 
 /* ---------------- mapping NKERP rows to legs ---------------- */

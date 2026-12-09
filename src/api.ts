@@ -1,6 +1,6 @@
 import type { AccountRow } from '../shared/accounts.ts';
 import type { SearchResult } from '../shared/search.ts';
-import type { BoardState, CarBooking, DayView, Me, Settings, StockItem, User } from '../shared/types.ts';
+import type { BoardState, CarBooking, DayView, Me, Role, Settings, StockItem, User } from '../shared/types.ts';
 
 export type Board = BoardState & { usedSince: Record<string, number>; neededFor: Record<string, number> };
 export interface UsersReply { users: User[]; nkerp: { id: string; at: number; failed: boolean; sync: boolean }[]; appLogins: string[] }
@@ -32,12 +32,12 @@ export const api = {
   day: (date: string) => call<DayView>(`day?date=${date}`),
   search: (q: string) => call<SearchResult>(`search?q=${encodeURIComponent(q)}`),
   accounts: (from: string, to: string) => call<{ from: string; to: string; rows: AccountRow[] }>(`accounts?from=${from}&to=${to}`),
-  account: (keys: string[], v: { voucher?: string; price?: number | null; route?: string; nida?: boolean }) => call<{ ok: true }>('account', { keys, ...v }),
+  account: (keys: string[], v: { voucher?: string; price?: number | null; route?: string; nida?: boolean; dukhuliya?: boolean | null; extra?: Record<string, string> }) => call<{ ok: true }>('account', { keys, ...v }),
   edit: (type: string, key: string, value: unknown, extra: Record<string, unknown> = {}) => call('edit', { type, key, value, ...extra }),
   people: (tourId: number) => call('people', { tourId }),
   car: (c: Partial<CarBooking> & { remove?: boolean }) => call('cars', c),
   stock: (s: Partial<StockItem> & { remove?: boolean }) => call('stock', s),
   settings: (s: Partial<Settings>) => call('settings', s),
   users: () => call<UsersReply>('users'),
-  saveUser: (u: { id: string; name?: string; password?: string; admin?: boolean; remove?: boolean }) => call<UsersReply>('users', u),
+  saveUser: (u: { id: string; name?: string; password?: string; admin?: boolean; role?: Role; remove?: boolean }) => call<UsersReply>('users', u),
 };

@@ -7,7 +7,7 @@
 export const COOKIE = '__Host-nt';
 export const SESSION_DAYS = 14;
 
-export interface Session { user: string; name: string; admin: boolean; kind?: 'user' | 'app' | 'nkerp'; at: number; exp: number }
+export interface Session { user: string; name: string; admin: boolean; role?: 'admin' | 'desk' | 'vajba'; kind?: 'user' | 'app' | 'nkerp'; at: number; exp: number }
 export interface StoredLogin { id: string; secret: string; at: number; failedAt?: number }
 
 const enc = new TextEncoder();
@@ -75,7 +75,7 @@ export function allowed(user: string, list?: string) {
 
 /* ---------------- app users (Settings → Users), stored with a salted PBKDF2 hash ---------------- */
 
-export interface StoredUser { id: string; name: string; admin: boolean; salt: string; hash: string; createdAt: number; by?: string }
+export interface StoredUser { id: string; name: string; admin: boolean; role?: 'admin' | 'desk' | 'vajba'; salt: string; hash: string; createdAt: number; by?: string }
 
 export async function hashPassword(password: string, salt = hex(crypto.getRandomValues(new Uint8Array(16)))) {
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
@@ -89,4 +89,22 @@ export async function checkPassword(u: StoredUser, password: string) {
   let diff = hash.length ^ u.hash.length;
   for (let i = 0; i < Math.min(hash.length, u.hash.length); i++) diff |= hash.charCodeAt(i) ^ u.hash.charCodeAt(i);
   return diff === 0;
+}
+
+/* ---------------- the vajba login ---------------- */
+
+const VAJBA_WAVE_FIELDS = new Set(['vajba', 'vajbaCount']);
+
+/**
+ * What a vajba-only login may call: read the board (it gets a trimmed copy), change the vajba stock (but not remove items),
+ * and switch vajba on or off, or set the packets, on a pick-up. Everything else is refused.
+ */
+export function vajbaMay(path: string, method: string, body: any): boolean {
+  if (path === 'board' && method === 'GET') return true;
+  if (path === 'stock' && method === 'POST') return !body?.remove;
+  if (path === 'edit' && method === 'POST') {
+    return body?.type === 'wave' && Boolean(body.value) && typeof body.value === 'object' && Object.keys(body.value).length > 0
+      && Object.keys(body.value).every((k) => VAJBA_WAVE_FIELDS.has(k));
+  }
+  return false;
 }

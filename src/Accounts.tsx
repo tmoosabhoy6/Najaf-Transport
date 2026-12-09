@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { accountsCsv, sheetDate, type AccountRow } from '../shared/accounts.ts';
+import { accountCell, accountColumns, accountsCsv, sheetDate, type AccountRow, type ShownColumn } from '../shared/accounts.ts';
 import { api, type Board } from './api.ts';
 import type { GoTo, Say } from './App.tsx';
 import logo from './assets/logo.png';
@@ -45,6 +45,11 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
     return [...m].sort((a, b) => b[1].iqd - a[1].iqd);
   }, [list]);
   const nida = list.reduce((s, r) => s + r.nida, 0);
+  const dukhuliya = list.reduce((s, r) => s + r.dukhuliya, 0);
+  const cols = accountColumns(board.settings.columns);
+  const at = cols.findIndex((c) => c.id === 'IQD');
+  // the day's line and the totals line: the sum sits under IQD (or at the end, when IQD is hidden)
+  const sumAt = at >= 0 ? at : cols.length - 1;
   const month = (n: number) => {
     const d = new Date(Date.parse(board.today + 'T12:00:00Z'));
     d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
@@ -54,7 +59,7 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
   };
   const preset = (a: string, b: string) => { setFrom(a); setTo(b); };
   const download = () => {
-    const blob = new Blob([accountsCsv(list)], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([accountsCsv(list, board.settings.columns)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement('a'), { href: url, download: `najaf-transport-accounts-${from}-to-${to}.csv` });
     document.body.appendChild(a); a.click(); a.remove();
@@ -88,6 +93,7 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
         <div className="money"><dt>{t.total}</dt><dd>{fmt(total)}</dd></div>
         {byVehicle.slice(0, 4).map(([v, x]) => <div key={v} className="minor"><dt>{v}</dt><dd>{x.qty}<small> · {fmt(x.iqd)}</small></dd></div>)}
         {nida > 0 && <div className="minor"><dt>NIDA</dt><dd>{fmt(nida)}</dd></div>}
+        {dukhuliya > 0 && <div className="minor"><dt>DUKHULIYA</dt><dd>{fmt(dukhuliya)}</dd></div>}
       </dl>
 
       {err && <div className="notice bad no-print" role="alert"><Icon name="alert" />{err === 'offline' ? t.offline : err}</div>}
@@ -105,8 +111,7 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
           <div className="table-scroll">
             <table className="ledger" dir="ltr">
               <thead>
-                <tr><th>DATE</th><th>GROUP</th><th>TOUR ID</th><th>ROUTE</th><th>VEHICLE</th><th className="n">PAX</th><th className="n">QTY</th>
-                  <th className="n">PRICE</th><th className="n">AMOUNT</th><th className="n">NIDA</th><th>VOUCHER NO.</th><th className="n">IQD</th><th>USD</th></tr>
+                <tr>{cols.map((c) => <th key={c.id} className={NUM.has(c.id) ? 'n' : undefined}>{c.head}</th>)}</tr>
               </thead>
               <tbody>
                 {[...byDay].map(([d, rs]) => {
@@ -114,21 +119,25 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
                   const sum = rs.reduce((s, r) => s + r.iqd, 0);
                   return [
                     <tr key={d} className="day-row no-print">
-                      <td colSpan={11}>
+                      <td colSpan={Math.max(1, sumAt)}>
                         <div className="day-row-in">
                           <button className="linkish" onClick={() => goTo(d)} dir={lang === 'ar' ? 'rtl' : 'ltr'}><Icon name="calendar" size={15} /><b>{p.weekday}</b> {p.date}</button>
                           <span className="muted small">{t.linesOn(rs.length)}</span>
                           <DayVoucher onApply={(v) => save(rs.flatMap((r) => r.keys), { voucher: v })} />
                         </div>
                       </td>
-                      <td className="n"><b>{fmt(sum)}</b></td><td />
+                      <td className="n"><b>{fmt(sum)}</b></td>
+                      {cols.length - sumAt - 1 > 0 && <td colSpan={cols.length - sumAt - 1} />}
                     </tr>,
-                    ...rs.map((r) => <Line key={r.id} r={r} onSave={save} />),
+                    ...rs.map((r) => <Line key={r.id} r={r} cols={cols} onSave={save} />),
                   ];
                 })}
               </tbody>
               <tfoot>
-                <tr><td colSpan={11} className="r">TOTAL · {list.length} lines</td><td className="n total">{fmt(total)}</td><td /></tr>
+                <tr>
+                  <td colSpan={Math.max(1, sumAt)} className="r">TOTAL · {list.length} lines</td><td className="n total">{fmt(total)}</td>
+                  {cols.length - sumAt - 1 > 0 && <td colSpan={cols.length - sumAt - 1} />}
+                </tr>
               </tfoot>
             </table>
           </div>
@@ -138,37 +147,58 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
   );
 }
 
-function Line({ r, onSave }: { r: AccountRow; onSave: (keys: string[], v: Parameters<typeof api.account>[1]) => void }) {
+const NUM = new Set(['PAX', 'QTY', 'PRICE', 'AMOUNT', 'NIDA', 'DUKHULIYA', 'IQD']);
+
+function Line({ r, cols, onSave }: { r: AccountRow; cols: ShownColumn[]; onSave: (keys: string[], v: Parameters<typeof api.account>[1]) => void }) {
   const { t } = useT();
   const [voucher, setVoucher] = useState(r.voucher);
   const [price, setPrice] = useState(r.listed || r.price == null ? '' : String(r.price));
   useEffect(() => { setVoucher(r.voucher); setPrice(r.listed || r.price == null ? '' : String(r.price)); }, [r.voucher, r.price, r.listed]);
   const enter = (e: React.KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur();
+  const cell = (c: ShownColumn) => {
+    if (c.custom) return <td key={c.id}><Extra r={r} col={c} onSave={onSave} /></td>;
+    switch (c.id) {
+      case 'DATE': return <td key={c.id} className="nowrap"><Icon name={r.kind === 'car' ? 'car' : kindIcon(r.kind)} size={14} className="k-ic no-print" />{sheetDate(r.date)}</td>;
+      case 'GROUP': return <td key={c.id} className="grp">{r.group.split('/').join('/\u200b')}</td>;
+      case 'TOUR ID': return <td key={c.id} className="ids">{r.tourIds.split('/').join('/\u200b')}</td>;
+      case 'ROUTE': case 'VEHICLE': return <td key={c.id} className="nowrap">{accountCell(r, c)}</td>;
+      case 'PRICE': return (
+        <td key={c.id} className="n">
+          <input className="no-print cell price" inputMode="numeric" value={price} placeholder={r.price != null ? fmt(r.price) : '?'} aria-label={t.price}
+            title={r.listed ? t.fromRouteList : undefined} onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ''))} onKeyDown={enter}
+            onBlur={() => price !== (r.listed || r.price == null ? '' : String(r.price)) && onSave(r.keys, { price: price ? Number(price) : null })} />
+          <span className="print-only">{r.price != null ? fmt(r.price) : ''}</span>
+        </td>
+      );
+      case 'AMOUNT': return <td key={c.id} className="n">{r.amount ? fmt(r.amount) : ''}</td>;
+      case 'NIDA': return <td key={c.id} className="n">{r.nida ? fmt(r.nida) : ''}</td>;
+      case 'DUKHULIYA': return <td key={c.id} className="n">{r.dukhuliya ? fmt(r.dukhuliya) : ''}</td>;
+      case 'VOUCHER NO.': return (
+        <td key={c.id}>
+          <input className="no-print cell voucher" value={voucher} placeholder="—" aria-label={t.voucher} onChange={(e) => setVoucher(e.target.value)} onKeyDown={enter}
+            onBlur={() => voucher !== r.voucher && onSave(r.keys, { voucher })} />
+          <span className="print-only">{r.voucher}</span>
+        </td>
+      );
+      case 'IQD': return <td key={c.id} className="n strong">{r.iqd ? fmt(r.iqd) : ''}</td>;
+      case 'USD': return <td key={c.id} />;
+      default: return <td key={c.id} className={NUM.has(c.id) ? 'n' : undefined}>{accountCell(r, c)}</td>;
+    }
+  };
+  return <tr className={cx(r.price == null && 'missing', r.kind === 'car' && 'car-row')}>{cols.map(cell)}</tr>;
+}
+
+/** A column the desk added in Settings → Columns: typed per line, saved on each vehicle (or car) of the line. */
+function Extra({ r, col, onSave }: { r: AccountRow; col: ShownColumn; onSave: (keys: string[], v: Parameters<typeof api.account>[1]) => void }) {
+  const was = r.extra?.[col.id] ?? '';
+  const [v, setV] = useState(was);
+  useEffect(() => setV(was), [was]);
   return (
-    <tr className={cx(r.price == null && 'missing', r.kind === 'car' && 'car-row')}>
-      <td className="nowrap"><Icon name={r.kind === 'car' ? 'car' : kindIcon(r.kind)} size={14} className="k-ic no-print" />{sheetDate(r.date)}</td>
-      <td className="grp">{r.group.split('/').join('/\u200b')}</td>
-      <td className="ids">{r.tourIds.split('/').join('/\u200b')}</td>
-      <td className="nowrap">{r.route}</td>
-      <td className="nowrap">{r.vehicle}</td>
-      <td className="n">{r.pax ?? ''}</td>
-      <td className="n">{r.qty}</td>
-      <td className="n">
-        <input className="no-print cell price" inputMode="numeric" value={price} placeholder={r.price != null ? fmt(r.price) : '?'} aria-label={t.price}
-          title={r.listed ? t.fromRouteList : undefined} onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ''))} onKeyDown={enter}
-          onBlur={() => price !== (r.listed || r.price == null ? '' : String(r.price)) && onSave(r.keys, { price: price ? Number(price) : null })} />
-        <span className="print-only">{r.price != null ? fmt(r.price) : ''}</span>
-      </td>
-      <td className="n">{r.amount ? fmt(r.amount) : ''}</td>
-      <td className="n">{r.nida ? fmt(r.nida) : ''}</td>
-      <td>
-        <input className="no-print cell voucher" value={voucher} placeholder="—" aria-label={t.voucher} onChange={(e) => setVoucher(e.target.value)} onKeyDown={enter}
-          onBlur={() => voucher !== r.voucher && onSave(r.keys, { voucher })} />
-        <span className="print-only">{r.voucher}</span>
-      </td>
-      <td className="n strong">{r.iqd ? fmt(r.iqd) : ''}</td>
-      <td />
-    </tr>
+    <>
+      <input className="no-print cell extra" value={v} placeholder="—" aria-label={col.head} onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} onBlur={() => v !== was && onSave(r.keys, { extra: { [col.id]: v } })} />
+      <span className="print-only">{was}</span>
+    </>
   );
 }
 

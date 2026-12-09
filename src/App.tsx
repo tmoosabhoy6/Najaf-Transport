@@ -63,7 +63,9 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const [past, setPast] = useState<{ date: string; view: DayView | null; error?: string } | null>(null);
-  const [tab, setTab] = useState<TabName>(() => stored('tab', TABS.map((x) => x.key), 'board'));
+  const vajbaOnly = me.role === 'vajba';
+  const tabs = vajbaOnly ? TABS.filter((x) => x.key === 'vajba') : TABS;
+  const [tab, setTab] = useState<TabName>(() => (vajbaOnly ? 'vajba' : stored('tab', TABS.map((x) => x.key), 'board')));
   const [drawer, setDrawer] = useState<{ tourId: number; kind?: Kind } | null>(null);
   const [wa, setWa] = useState<{ date: string; wave?: Wave } | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
@@ -102,19 +104,19 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(poll); clearInterval(clock); document.removeEventListener('visibilitychange', onVis); };
   }, [load]);
-  useEffect(() => keep('tab', tab), [tab]);
+  useEffect(() => { if (!vajbaOnly) keep('tab', tab); }, [tab, vajbaOnly]);
   // "/" opens search from anywhere (not while typing)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return;
+      if (vajbaOnly || e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) return;
       e.preventDefault();
       setTab('search');
       window.setTimeout(() => document.getElementById('q')?.focus(), 30);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [vajbaOnly]);
 
   /** Apply an edit at once (the planner runs here too), then save it. */
   const edit: EditFn = useCallback((type, key, value, extra = {}) => {
@@ -222,7 +224,7 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
     if (waveKey) flash(waveKey);
   };
   const go = (k: TabName) => { setTab(k); window.scrollTo({ top: 0 }); };
-  const tabButtons = (withIcons: boolean) => TABS.map((x) => (
+  const tabButtons = (withIcons: boolean) => tabs.map((x) => (
     <button key={x.key} aria-current={tab === x.key ? 'page' : undefined} onClick={() => go(x.key)}>
       {withIcons && <Icon name={x.icon} size={21} />}
       <span>{t.tabs[x.key]}</span>{counts[x.key] ? <span className="count">{counts[x.key]}</span> : null}
@@ -242,7 +244,7 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
               <span className={cx('pulse', busy ? 'busy' : stale && 'stale')} role="status" title={board.sync.error || 'NKERP, NJF - 26, flights'}>
                 <i /><span>{syncing ? t.syncing : stale ? t.lastSynced(ago(lastOk, lang)) : t.synced(ago(lastOk, lang))}</span>
               </span>
-              <button className="btn sky icon-only-phone" onClick={syncNow} disabled={syncing} aria-label={t.syncNow} title={t.syncNow}><Icon name="sync" className={syncing ? 'spin' : ''} /><span>{t.syncNow}</span></button>
+              {!vajbaOnly && <button className="btn sky icon-only-phone" onClick={syncNow} disabled={syncing} aria-label={t.syncNow} title={t.syncNow}><Icon name="sync" className={syncing ? 'spin' : ''} /><span>{t.syncNow}</span></button>}
               <button className="btn sky" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')} aria-label={t.languageLabel} title={t.languageLabel}><Icon name="globe" /><span className="lang-word">{t.language}</span></button>
               <details className="menu">
                 <summary className="btn sky" aria-label={me.name}><Icon name="user" /><span className="who">{me.name}</span></summary>
@@ -301,7 +303,8 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
         {tab === 'search' && <SearchTab board={board} goTo={goTo} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'zaereen' && <ZaereenTab board={board} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'cars' && <CarsTab board={board} run={run} say={say} />}
-        {tab === 'vajba' && <VajbaTab board={board} derived={live} run={run} />}
+        {tab === 'vajba' && <VajbaTab board={board} run={run} edit={edit} me={me}
+          derived={vajbaOnly ? { waves: board.waves, vajbaByDate: board.vajbaByDate, seatsByLeg: {}, vehicleOfLeg: {} } : live} />}
         {tab === 'accounts' && <Accounts board={board} say={say} goTo={goTo} />}
         {tab === 'settings' && <SettingsTab board={board} run={run} say={say} me={me} />}
 
@@ -314,7 +317,7 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
 
       <nav className="tabbar" aria-label={t.app}>{tabButtons(true)}</nav>
       {drawer && <PeopleDrawer board={board} derived={live} tourId={drawer.tourId} kind={drawer.kind} edit={edit} run={run} onClose={() => setDrawer(null)} />}
-      {wa && <WhatsAppDialog board={view} waves={wa.wave ? [wa.wave] : waves} date={wa.date} single={Boolean(wa.wave)} say={say} onClose={() => setWa(null)} />}
+      {wa && <WhatsAppDialog board={view} waves={wa.wave ? [wa.wave] : waves} date={wa.date} single={Boolean(wa.wave)} say={say} edit={edit} onClose={() => setWa(null)} />}
       {toast && <div className={cx('toast', toast.error && 'error')} role={toast.error ? 'alert' : 'status'}>{toast.text}</div>}
     </>
   );
@@ -380,6 +383,7 @@ function applyEdit(e: Edits, type: string, key: string, value: any, extra: Recor
     }
   }
   if (type === 'hotel') for (const s of key.split(',')) { if (value) next.hotels[s] = value; else delete next.hotels[s]; }
+  if (type === 'tourPhone') { next.tourPhones ??= {}; if (value) next.tourPhones[key] = value; else delete next.tourPhones[key]; }
   if (type === 'reset-wave') {
     delete next.waves[key];
     for (const k of Object.keys(next.vehicles)) if (k.startsWith(key + '#')) delete next.vehicles[k];

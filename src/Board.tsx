@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { placeName } from '../shared/messages.ts';
-import { capacity, diffMin, fleetTypes, flightKey, listPrice, liveTime, specOf } from '../shared/plan.ts';
+import { capacity, diffMin, dukhuliyaOf, dukhuliyaRate, fleetTypes, flightKey, listPrice, liveTime, specOf } from '../shared/plan.ts';
 import type { FlightStatus, Kind, Leg, VehiclePlan, VehicleType, Wave } from '../shared/types.ts';
 import type { Board } from './api.ts';
 import type { Derived, EditFn } from './App.tsx';
@@ -247,7 +247,7 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
                   <span className="id" dir="ltr">{l.short}</span>
                   <span className="who">
                     <b><span className="t">{l.group}</span>{!l.transport && <span className="badge quiet">{t.own}</span>}{fresh && <span className="badge new">{t.isNew}</span>}</b>
-                    <small>{l.leader}{l.time !== w.time ? <>, <span dir="ltr">{l.time}</span></> : ''}{l.flight && !w.flights.includes(l.flight) ? <>, <span dir="ltr">{l.flight}</span></> : ''}</small>
+                    <small>{l.leader}{l.time !== w.time ? <>, <span dir="ltr">{l.time}</span></> : ''}{l.flight && !w.flights.includes(l.flight) ? <>, <span dir="ltr">{l.flight}</span></> : ''}{l.nkerpTime ? <>, <span dir="ltr" className="muted">{t.nkerpAt(l.nkerpTime)}</span></> : ''}</small>
                   </span>
                   <span className="pax">{l.pax}<span className="sr"> {t.pax}</span></span>
                   <span className="n"><span className="lbl">{t.colPrivate}</span>
@@ -355,6 +355,8 @@ function VehicleCard({ v, w, board, edit }: { v: VehiclePlan; w: Wave; board: Bo
   const route = v.route || w.route;
   const listed = listPrice(s, route, v.type);
   const listId = `drv-${v.key}`;
+  const rate = w.kind === 'departure' ? dukhuliyaRate(s, w.place, v.type) : undefined;
+  const fee = dukhuliyaOf(s, w, v);
   const saveDriver = () => {
     if (driver === (v.driver ?? '') && phone === (v.driverPhone ?? '')) return;
     const known = s.drivers.find((d) => d.name === driver || d.ar === driver);
@@ -399,7 +401,7 @@ function VehicleCard({ v, w, board, edit }: { v: VehiclePlan; w: Wave; board: Bo
         {s.drivers.length > 0 && <datalist id={listId}>{s.drivers.map((d) => <option key={d.id} value={nameOf(d, lang)}>{[d.car, d.phone].filter(Boolean).join(' · ')}</option>)}</datalist>}
       </div>
       <details className="veh-acc" open={Boolean(v.price != null || v.voucher)}>
-        <summary><Icon name="money" size={15} />{t.accountsFields}<span className="acc-peek" dir="ltr">{route} · {v.price != null ? fmt(v.price) : listed ? fmt(listed) : '—'}{v.voucher ? ` · #${v.voucher}` : ''}</span></summary>
+        <summary><Icon name="money" size={15} />{t.accountsFields}<span className="acc-peek" dir="ltr">{route} · {v.price != null ? fmt(v.price) : listed ? fmt(listed) : '—'}{fee ? ` + ${fmt(fee)}` : ''}{v.voucher ? ` · #${v.voucher}` : ''}</span></summary>
         <div className="veh-acc-body">
           <label>{t.price}
             <input className="cell" inputMode="numeric" dir="ltr" value={price} placeholder={listed ? fmt(listed) : t.noListPrice} onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ''))}
@@ -415,6 +417,7 @@ function VehicleCard({ v, w, board, edit }: { v: VehiclePlan; w: Wave; board: Bo
             </select>
           </label>
           {(spec.nida || v.nida) ? <label className="check"><input type="checkbox" checked={Boolean(v.nida)} onChange={(e) => edit('vehicle', v.key, { nida: e.target.checked || null })} />{t.nida}{spec.nida ? ` (${fmt(spec.nida)})` : ''}</label> : null}
+          {rate ? <label className="check" title={t.dukhuliyaHelp}><input type="checkbox" checked={v.dukhuliya !== false} onChange={(e) => edit('vehicle', v.key, { dukhuliya: e.target.checked ? null : false })} />{t.dukhuliya} ({fmt(rate)})</label> : null}
         </div>
       </details>
     </div>

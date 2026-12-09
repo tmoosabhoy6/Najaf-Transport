@@ -476,6 +476,30 @@ button.need:focus-visible { outline-offset: -3px; }
 .seg button[aria-pressed='true'].private { background: var(--accent); color: var(--surface); }
 .seg button[aria-pressed='true'].none { background: var(--danger); color: var(--surface); }
 
+/* who travels: zaereen against movements, a box per movement crossed out when the zair does not travel */
+.zmode { padding: 12px 20px 0; }
+.zmode .seg { width: 100%; }
+.cross-help { margin: 10px 20px 8px; font-size: 13.5px; color: var(--ink-2); }
+.cross-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
+.cross-grid { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cross-grid th, .cross-grid td { border-bottom: 1px solid var(--line); padding: 7px 6px; text-align: center; vertical-align: middle; }
+.cross-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: 12.5px; font-weight: 600; color: var(--ink-2); min-width: 78px; }
+.cross-grid thead th small { display: block; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+.cross-grid thead th small.warn { display: inline; color: var(--gold-ink); font-weight: 700; cursor: help; }
+.cross-grid .kh { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--k, var(--ink-2)); }
+.cross-grid .linkish.small { display: block; font-size: 12px; margin: 2px auto 0; }
+.cross-grid .nm { text-align: start; padding-inline-start: 20px; min-width: 170px; }
+.cross-grid tbody .nm b { font-weight: 600; margin-inline-end: 6px; }
+.cross-grid tbody .nm small { display: block; color: var(--ink-3); font-size: 12.5px; font-weight: 500; }
+.xbox {
+  width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 8px; border: 1.5px solid var(--line-2); background: var(--surface);
+  color: var(--ink-3); font-weight: 700; transition: background-color 0.12s, border-color 0.12s;
+}
+.xbox:hover { border-color: var(--ink-2); }
+.xbox.none { background: color-mix(in srgb, var(--danger) 12%, var(--surface)); border-color: var(--danger); color: var(--danger); }
+.xbox.private { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+tr:has(.xbox.none) .nm b { color: var(--ink-2); }
+
 /* ---------- forms, tables ---------- */
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .cols.wide-right { grid-template-columns: 300px minmax(0, 1fr); }
@@ -533,13 +557,25 @@ table.stock { min-width: 860px; }
 .receive b { min-width: 34px; text-align: end; font-size: 15px; }
 
 .bars { display: grid; gap: 7px; }
-.dayrow { display: grid; grid-template-columns: 112px 1fr 52px; gap: 12px; align-items: center; font-size: 14px; }
+.dayrow { display: grid; grid-template-columns: 132px 1fr 52px; gap: 12px; align-items: center; font-size: 14px; }
 .dayrow.today { font-weight: 700; }
 .dayrow > span:first-child { white-space: nowrap; }
 .dayrow .track { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; border: 1px solid var(--line); }
 .dayrow .fill { display: block; height: 100%; background: var(--ink-3); border-radius: 5px; min-width: 2px; }
 .dayrow.today .fill { background: var(--gold); }
 .dayrow b { text-align: end; font-weight: 700; font-size: 15px; }
+button.dayrow { width: 100%; border: 1px solid transparent; background: none; border-radius: 9px; padding: 4px 6px; text-align: start; color: inherit; font: inherit; }
+button.dayrow:hover { background: var(--surface-2); }
+button.dayrow[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.vpicks { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.vpick { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto minmax(230px, auto); gap: 8px 14px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--line); }
+.vpick:first-child { border-top: 0; }
+.vpick .clock { font-weight: 700; font-size: 17px; }
+.vpick .vp-what { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.vpick .vp-what .icon { color: var(--k); }
+.vpick .vp-what small { color: var(--ink-3); }
+.vpick.off { background: var(--surface-2); }
+@media (max-width: 720px) { .vpick { grid-template-columns: 54px minmax(0, 1fr) auto; } .vpick .vajba-n, .vpick > .muted { grid-column: 2 / -1; } }
 
 .search-wrap { position: relative; flex: 1 1 320px; max-width: 460px; }
 .search-wrap .icon { position: absolute; inset-inline-start: 12px; top: 50%; margin-top: -9px; color: var(--ink-3); pointer-events: none; }
@@ -843,6 +879,7 @@ kbd { font: inherit; font-size: 12px; font-weight: 700; padding: 0 6px; border: 
 .ledger .cell { min-height: 30px; font-size: 13px; padding: 0 7px; }
 .ledger .cell.price { width: 104px; text-align: right; font-weight: 600; }
 .ledger .cell.voucher { width: 124px; }
+.ledger .cell.extra { width: 120px; }
 .day-voucher { display: inline-flex; align-items: center; gap: 6px; }
 .day-voucher .cell { width: 180px; }
 .ledger tfoot td { padding: 11px 8px; background: var(--surface-2); border-top: 2px solid var(--accent); border-bottom: 0; font-weight: 700; }
@@ -889,7 +926,7 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
   box-shadow: var(--shadow-2);
 }
 .users { display: grid; border: 1px solid var(--line); border-radius: 13px; overflow: hidden; margin-bottom: 18px; }
-.user-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto minmax(0, 300px); gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+.user-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto minmax(0, 300px) auto; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
 .user-row:first-child { border-top: 0; }
 .avatar { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .user-who { min-width: 0; }
@@ -1091,7 +1128,7 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
   .modal-foot .btn { flex: 1; }
   .savebar.dirty { bottom: calc(72px + env(safe-area-inset-bottom)); }
   .user-row { grid-template-columns: 36px minmax(0, 1fr); }
-  .user-row .check, .pw-set { grid-column: 2; }
+  .user-row .check, .user-row > .select, .pw-set { grid-column: 2; }
   .login { padding-top: 76px; }
 }
 

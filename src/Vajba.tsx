@@ -1,23 +1,28 @@
 import { useState } from 'react';
-import type { StockItem } from '../shared/types.ts';
+import { placeName } from '../shared/messages.ts';
+import type { Me, StockItem, Wave } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
-import type { Derived, Run } from './App.tsx';
+import type { Derived, EditFn, Run } from './App.tsx';
+import { Stepper } from './Board.tsx';
 import { useT } from './i18n.ts';
-import { dayParts } from './util.ts';
+import { Icon, kindIcon } from './icons.tsx';
+import { cx, dayParts } from './util.ts';
 
-export function VajbaTab({ board, derived, run }: { board: Board; derived: Derived; run: Run }) {
+export function VajbaTab({ board, derived, run, edit, me }: { board: Board; derived: Derived; run: Run; edit: EditFn; me: Me }) {
   const { t, lang } = useT();
   const days = [...new Set([...Object.keys(derived.vajbaByDate), ...Object.keys(board.vajbaByDate)])].filter((d) => d >= board.today).sort().slice(0, 10);
   const perDay = days.map((d) => ({ d, n: derived.vajbaByDate[d] ?? board.vajbaByDate[d] ?? 0 }));
   const max = Math.max(1, ...perDay.map((x) => x.n));
   const save = (item: Partial<StockItem> & { remove?: boolean }, done?: string) => run(api.stock(item), done);
+  const [day, setDay] = useState(board.today);
+  const onlyVajba = me.role === 'vajba';
 
   return (
     <>
       <div className="page-head">
         <div>
           <h2>{t.vTitle}</h2>
-          <p>{t.vHelp(board.settings.staffPerVehicle)}</p>
+          <p>{t.vHelp(board.settings.staffPerVehicle)}{onlyVajba && <> <b>{t.vOnlyNote}</b></>}</p>
         </div>
       </div>
       <div className="cols wide-right">
@@ -28,11 +33,11 @@ export function VajbaTab({ board, derived, run }: { board: Board; derived: Deriv
             {perDay.map(({ d, n }) => {
               const p = dayParts(d, board.today, lang);
               return (
-                <div key={d} className={`dayrow ${d === board.today ? 'today' : ''}`}>
+                <button key={d} className={cx('dayrow', d === board.today && 'today')} aria-pressed={d === day} onClick={() => setDay(d)}>
                   <span>{p.name} {p.date}</span>
                   <span className="track" aria-hidden="true"><span className="fill" style={{ width: `${(n / max) * 100}%` }} /></span>
                   <b>{n}</b>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -63,7 +68,7 @@ export function VajbaTab({ board, derived, run }: { board: Board; derived: Deriv
                       <td className={`n ${left < 0 ? 'neg' : ''}`} data-label={t.vHead[6]}>{left}</td>
                       <td className="n" title={t.nextDays(s.reorderDays)} data-label={`${t.vHead[7]}, ${t.nextDays(s.reorderDays)}`}>{need}</td>
                       <td className={`n ${order ? 'order' : ''}`} data-label={t.vHead[8]}>{order || <span className="muted" aria-label="nothing">0</span>}</td>
-                      <td className="full"><button className="btn small quiet" onClick={() => save({ id: s.id, remove: true }, t.removed)} aria-label={`${t.remove} ${s.name}`}>{t.remove}</button></td>
+                      <td className="full">{!onlyVajba && <button className="btn small quiet" onClick={() => save({ id: s.id, remove: true }, t.removed)} aria-label={`${t.remove} ${s.name}`}>{t.remove}</button>}</td>
                     </tr>
                   );
                 })}
@@ -74,7 +79,47 @@ export function VajbaTab({ board, derived, run }: { board: Board; derived: Deriv
           <AddItem today={board.today} onAdd={(i) => save(i, `${i.name} +`)} />
         </section>
       </div>
+      <Pickups waves={derived.waves.filter((w) => w.date === day)} board={board} day={day} edit={edit} />
     </>
+  );
+}
+
+/** One day's pick-ups and their vajba packets: switch vajba off on a pick-up, or set its packets. */
+function Pickups({ waves, board, day, edit }: { waves: Wave[]; board: Board; day: string; edit: EditFn }) {
+  const { t, lang } = useT();
+  const s = board.settings;
+  const p = dayParts(day, board.today, lang);
+  const total = waves.reduce((a, w) => a + w.vajba, 0);
+  return (
+    <section className="panel panel-pad" style={{ marginTop: 20 }} aria-labelledby="vajba-pickups">
+      <h3 className="title" id="vajba-pickups">{t.vPickups} · {p.name} {p.date} <span className="muted">({total})</span></h3>
+      <p className="lede">{t.vPickupsHelp}</p>
+      {!waves.length && <p className="muted">{t.dayNone}</p>}
+      <div className="vpicks">
+        {[...waves].sort((a, b) => a.time.localeCompare(b.time)).map((w) => {
+          const we = board.edits.waves[w.key] ?? {};
+          const counted = w.vehicles.reduce((a, x) => a + x.vajba, 0);
+          return (
+            <div key={w.key} className={cx('vpick', `k-${w.kind}`, !w.vajbaOn && 'off')}>
+              <span className="clock" dir="ltr">{w.time}</span>
+              <span className="vp-what"><Icon name={kindIcon(w.kind)} size={16} /><b>{t.kind[w.kind]}</b> {t.where[w.kind](placeName(w.place, lang))}<small>{w.pax} {t.pax}</small></span>
+              <label className="switch">
+                <input type="checkbox" checked={w.vajbaOn} onChange={(e) => edit('wave', w.key, { vajba: e.target.checked === s.vajbaKinds.includes(w.kind) ? null : e.target.checked })} />
+                <span className="switch-ui" aria-hidden="true" /><span className="sr">{t.vajbaOn}</span>
+              </label>
+              {w.vajbaOn ? (
+                <span className="vajba-n">
+                  <Stepper value={w.vajba} max={999} onChange={(n) => edit('wave', w.key, { vajbaCount: n })} label={`${t.vajbaCount} ${w.time}`} />
+                  {we.vajbaCount != null
+                    ? <button className="btn small quiet" onClick={() => edit('wave', w.key, { vajbaCount: null })}>{t.vajbaReset} ({counted})</button>
+                    : <small className="muted">{t.vajbaAuto}</small>}
+                </span>
+              ) : <span className="muted small"><s>{t.vajba}</s></span>}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

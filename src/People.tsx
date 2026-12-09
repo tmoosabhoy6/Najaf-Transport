@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { choiceOf } from '../shared/plan.ts';
 import { fold, queryWords } from '../shared/search.ts';
-import { KINDS, type Choice, type Kind, type Leg } from '../shared/types.ts';
+import { KINDS, type Choice, type Kind, type Leg, type Person } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
 import type { Derived, EditFn, Run } from './App.tsx';
 import { useT } from './i18n.ts';
 import { Icon, kindIcon } from './icons.tsx';
-import { ago, dayParts } from './util.ts';
+import { ago, cx, dayParts } from './util.ts';
 
 const CHOICES: Choice[] = ['general', 'private', 'none'];
 
@@ -19,6 +19,7 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
   const kinds = KINDS.filter((k) => legs.some((l) => l.kind === k));
   const [active, setActive] = useState<Kind | undefined>(kind && kinds.includes(kind) ? kind : kinds[0]);
   const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState<'grid' | 'list'>('grid');
   const panel = useRef<HTMLElement>(null);
   const load = async () => { setLoading(true); await run(api.people(tourId)); setLoading(false); };
 
@@ -63,6 +64,18 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
           <button className="btn" onClick={onClose}><Icon name="close" size={16} />{t.close}</button>
         </header>
         <div className="body">
+          {kinds.length > 0 && people.length > 0 && (
+            <div className="zmode">
+              <div className="seg two" role="group" aria-label={t.whoTravels}>
+                <button aria-pressed={mode === 'grid'} onClick={() => setMode('grid')}>{t.whoTravels}</button>
+                <button aria-pressed={mode === 'list'} onClick={() => setMode('list')}>{t.byMovement}</button>
+              </div>
+            </div>
+          )}
+          {mode === 'grid' && kinds.length > 0 && people.length > 0 && (
+            <CrossGrid board={board} legs={legs} kinds={kinds} people={people} edit={edit} />
+          )}
+          {mode === 'list' && <>
           {kinds.length > 0 && (
             <div className="legs" role="group" aria-label={t.toursHead}>
               {kinds.map((k) => {
@@ -82,12 +95,6 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
               </span>
             </div>
           )}
-          {!people.length && (
-            <div className="empty" style={{ margin: 20 }} aria-live="polite">
-              {loading ? t.reading : t.noList}
-              {!loading && <div><button className="btn primary" onClick={load}>{t.tryAgain}</button></div>}
-            </div>
-          )}
           {active && people.map((p) => {
             const c = choiceOf(board.edits, p.id, active);
             return (
@@ -102,10 +109,78 @@ export function PeopleDrawer({ board, derived, tourId, kind, edit, run, onClose 
               </div>
             );
           })}
+          </>}
+          {!people.length && (
+            <div className="empty" style={{ margin: 20 }} aria-live="polite">
+              {loading ? t.reading : t.noList}
+              {!loading && <div><button className="btn primary" onClick={load}>{t.tryAgain}</button></div>}
+            </div>
+          )}
           {people.length > 0 && <div style={{ padding: '14px 20px 0' }}><button className="btn small" onClick={load} disabled={loading}><Icon name="sync" size={16} className={loading ? 'spin' : ''} />{loading ? t.readingShort : t.refresh}</button></div>}
         </div>
       </aside>
     </>
+  );
+}
+
+/**
+ * Every zair of the tour against every movement it has: a box per movement, crossed out (✕) when the zair will not travel
+ * on it. Crossed zaereen get no seat and no vajba, and are listed apart in the message to the zaereen.
+ */
+function CrossGrid({ board, legs, kinds, people, edit }: { board: Board; legs: Leg[]; kinds: Kind[]; people: Person[]; edit: EditFn }) {
+  const { t, lang } = useT();
+  const set = (k: Kind, c: Choice, who: Person[]) => { for (const p of who) if (choiceOf(board.edits, p.id, k) !== c) edit('person', String(p.id), { [k]: c }); };
+  return (
+    <div className="cross">
+      <p className="cross-help">{t.crossHelp}</p>
+      <div className="cross-scroll">
+        <table className="cross-grid">
+          <thead>
+            <tr>
+              <th scope="col" className="nm">{t.zaereen} <small>{people.length}</small></th>
+              {kinds.map((k) => {
+                const l = legs.find((x) => x.kind === k)!;
+                const p = dayParts(l.date, board.today, lang);
+                const off = people.filter((x) => choiceOf(board.edits, x.id, k) === 'none').length;
+                const partly = people.length !== l.pax;
+                return (
+                  <th key={k} scope="col" className={`k-${k}`}>
+                    <span className="kh"><Icon name={kindIcon(k)} size={15} />{t.kind[k]}</span>
+                    <small>{p.name} {l.time}</small>
+                    {partly && <small className="warn" title={t.partlyCol}>!</small>}
+                    <button className="linkish small" onClick={() => set(k, off === people.length ? 'general' : 'none', people)}>
+                      {off === people.length ? t.clearAll : off ? t.crossed(off) : t.crossAll}
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((p) => (
+              <tr key={p.id}>
+                <th scope="row" className="nm">
+                  <b>{p.name}</b>{p.lead && <span className="badge quiet">{t.leaderBadge}</span>}
+                  <small dir="ltr">{p.its}{p.infant ? ` · ${t.infant}` : ''}</small>
+                </th>
+                {kinds.map((k) => {
+                  const c = choiceOf(board.edits, p.id, k);
+                  return (
+                    <td key={k}>
+                      <button className={cx('xbox', c)} aria-pressed={c === 'none'} aria-label={`${p.name}, ${t.kind[k]}: ${c === 'none' ? t.notTravelling : c === 'private' ? t.choice.private : t.travels}`}
+                        title={c === 'none' ? t.notTravelling : c === 'private' ? t.choice.private : t.travels}
+                        onClick={() => edit('person', String(p.id), { [k]: c === 'none' ? 'general' : 'none' })}>
+                        {c === 'none' ? <Icon name="close" size={18} /> : c === 'private' ? t.privShort : null}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

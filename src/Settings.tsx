@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { fleetTypes } from '../shared/plan.ts';
-import { KINDS, VEHICLE_ICONS, type Contact, type Driver, type FleetSpec, type Hotel, type Me, type Settings } from '../shared/types.ts';
+import { ACCOUNT_COLUMNS, KINDS, ROLES, VEHICLE_ICONS, type Contact, type Driver, type FleetSpec, type Hotel, type Me, type Role, type Settings } from '../shared/types.ts';
 import { api, type Board, type UsersReply } from './api.ts';
 import type { Run, Say } from './App.tsx';
 import { nameOf, useT } from './i18n.ts';
 import { Icon, vehicleIcon, type IconName } from './icons.tsx';
 import { ago, cx } from './util.ts';
 
-type Section = 'general' | 'fleet' | 'routes' | 'hotels' | 'drivers' | 'contacts' | 'planner' | 'users' | 'log';
+type Section = 'general' | 'fleet' | 'routes' | 'columns' | 'hotels' | 'drivers' | 'contacts' | 'planner' | 'users' | 'log';
 const SECTIONS: { key: Section; icon: IconName }[] = [
-  { key: 'general', icon: 'whatsapp' }, { key: 'fleet', icon: 'bus' }, { key: 'routes', icon: 'route' }, { key: 'hotels', icon: 'hotel' },
+  { key: 'general', icon: 'whatsapp' }, { key: 'fleet', icon: 'bus' }, { key: 'routes', icon: 'route' }, { key: 'columns', icon: 'sheet' }, { key: 'hotels', icon: 'hotel' },
   { key: 'drivers', icon: 'driver' }, { key: 'contacts', icon: 'zaereen' }, { key: 'planner', icon: 'settings' }, { key: 'users', icon: 'lock' }, { key: 'log', icon: 'history' },
 ];
 const uid = (p: string) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -48,6 +48,7 @@ export function SettingsTab({ board, run, say, me }: { board: Board; run: Run; s
               {x.key === 'contacts' && <small>{s.contacts.length}</small>}
               {x.key === 'fleet' && <small>{Object.keys(s.fleet).length}</small>}
               {x.key === 'routes' && <small>{s.routes.length}</small>}
+              {x.key === 'columns' && <small>{ACCOUNT_COLUMNS.length - s.columns.hidden.length + s.columns.custom.length}</small>}
             </button>
           ))}
         </nav>
@@ -67,7 +68,8 @@ export function SettingsTab({ board, run, say, me }: { board: Board; run: Run; s
           )}
 
           {sec === 'fleet' && <Fleet s={s} setS={setS} />}
-          {sec === 'routes' && <Routes s={s} setS={setS} />}
+          {sec === 'routes' && <><Routes s={s} setS={setS} /><DukhuliyaRates s={s} setS={setS} /></>}
+          {sec === 'columns' && <Columns s={s} setS={setS} />}
           {sec === 'hotels' && <ListEditor<Hotel> title={t.sNav.hotels} help={t.hotelsHelp} rows={s.hotels} onChange={(v) => set('hotels', v)} prefix="H"
             cols={[{ k: 'name', w: 2 }, { k: 'ar', w: 2, rtl: true }, { k: 'area', w: 1.4 }, { k: 'phone', w: 1.3, ltr: true }, { k: 'map', w: 1.6, ltr: true }]} />}
           {sec === 'drivers' && <ListEditor<Driver> title={t.sNav.drivers} help={t.driversHelp} rows={s.drivers} onChange={(v) => set('drivers', v)} prefix="D"
@@ -92,6 +94,12 @@ export function SettingsTab({ board, run, say, me }: { board: Board; run: Run; s
                     ))}
                   </div>
                 </div>
+              </div>
+              <h3 className="title" style={{ marginTop: 26 }}>{t.transferTitle}</h3>
+              <p className="lede">{t.transferHelp}</p>
+              <div className="form">
+                <label className="field">{t.toNajafAt}<input type="time" value={s.transferTimes.fromKarbala ?? ''} onChange={(e) => set('transferTimes', { ...s.transferTimes, fromKarbala: e.target.value })} /></label>
+                <label className="field">{t.toKarbalaAt}<input type="time" value={s.transferTimes.toKarbala ?? ''} onChange={(e) => set('transferTimes', { ...s.transferTimes, toKarbala: e.target.value })} /></label>
               </div>
               <h3 className="title" id="set-timing" style={{ marginTop: 26, marginBottom: 6 }}>{t.timing}</h3>
               <div className="scroll-x">
@@ -237,6 +245,84 @@ function Routes({ s, setS }: { s: Settings; setS: (f: (x: Settings) => Settings)
   );
 }
 
+/* ---------------- dukhuliya (airport entry), departures only ---------------- */
+
+function DukhuliyaRates({ s, setS }: { s: Settings; setS: (f: (x: Settings) => Settings) => void }) {
+  const { t, lang } = useT();
+  const types = fleetTypes(s);
+  const put = (i: number, d: Partial<Settings['dukhuliya'][number]>) => setS((x) => ({ ...x, dukhuliya: x.dukhuliya.map((y, j) => (j === i ? { ...y, ...d } : y)) }));
+  return (
+    <>
+      <h3 className="title" style={{ marginTop: 28 }}>{t.dukTitle}</h3>
+      <p className="lede">{t.dukHelp}</p>
+      <div className="scroll-x price-scroll">
+        <table className="grid prices" dir="ltr">
+          <thead><tr>
+            <th className="sticky">{t.dukPlace}</th>
+            {types.map((ty) => <th key={ty} className="n"><span className="vh"><Icon name={vehicleIcon(ty, s)} size={16} />{nameOf(s.fleet[ty], lang)}</span></th>)}
+            <th><span className="sr">{t.remove}</span></th>
+          </tr></thead>
+          <tbody>
+            {s.dukhuliya.map((d, i) => (
+              <tr key={i}>
+                <td className="sticky"><input className="box wide" value={d.place} onChange={(e) => put(i, { place: e.target.value })} aria-label={t.dukPlace} list="duk-places" /></td>
+                {types.map((ty) => (
+                  <td key={ty} className="n">
+                    <input className="box num price" inputMode="numeric" value={d.prices[ty] ? d.prices[ty].toLocaleString('en-US') : ''} placeholder="—"
+                      aria-label={`${t.dukhuliya} ${d.place} ${s.fleet[ty].name}`}
+                      onChange={(e) => { const n = Number(e.target.value.replace(/[^\d]/g, '')); const prices = { ...d.prices }; if (n) prices[ty] = n; else delete prices[ty]; put(i, { prices }); }} />
+                  </td>
+                ))}
+                <td className="end"><RemoveBtn onYes={() => setS((x) => ({ ...x, dukhuliya: x.dukhuliya.filter((_, j) => j !== i) }))} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <datalist id="duk-places">{Object.keys(s.pickupLead).filter((p) => /airport/i.test(p)).map((p) => <option key={p} value={p} />)}</datalist>
+      </div>
+      <button className="btn" style={{ marginTop: 12 }} onClick={() => setS((x) => ({ ...x, dukhuliya: [...x.dukhuliya, { place: '', prices: {} }] }))}><Icon name="plus" size={16} />{t.addAirport}</button>
+    </>
+  );
+}
+
+/* ---------------- columns of the accounts sheet ---------------- */
+
+function Columns({ s, setS }: { s: Settings; setS: (f: (x: Settings) => Settings) => void }) {
+  const { t } = useT();
+  const hidden = new Set(s.columns.hidden);
+  const show = (c: string, on: boolean) => setS((x) => ({ ...x, columns: { ...x.columns, hidden: on ? x.columns.hidden.filter((h) => h !== c) : [...x.columns.hidden, c] } }));
+  const putCustom = (i: number, name: string) => setS((x) => ({ ...x, columns: { ...x.columns, custom: x.columns.custom.map((c, j) => (j === i ? { ...c, name } : c)) } }));
+  return (
+    <>
+      <h3 className="title">{t.sNav.columns}</h3>
+      <p className="lede">{t.colsHelp}</p>
+      <h4 className="subtitle">{t.colsBuiltIn}</h4>
+      <div className="chips cols-chips" role="group" aria-label={t.colsBuiltIn}>
+        {ACCOUNT_COLUMNS.map((c) => (
+          <label key={c} className="chip"><input type="checkbox" checked={!hidden.has(c)} onChange={(e) => show(c, e.target.checked)} />{c}</label>
+        ))}
+      </div>
+      <h4 className="subtitle" style={{ marginTop: 22 }}>{t.colsCustom}</h4>
+      <div className="scroll-x">
+        <table className="grid list-grid">
+          <thead><tr><th>{t.colName}</th><th><span className="sr">{t.remove}</span></th></tr></thead>
+          <tbody>
+            {s.columns.custom.map((c, i) => (
+              <tr key={c.id}>
+                <td className="full"><input className="box wide" value={c.name} onChange={(e) => putCustom(i, e.target.value)} aria-label={t.colName} autoFocus={!c.name} /></td>
+                <td className="full end"><RemoveBtn onYes={() => setS((x) => ({ ...x, columns: { ...x.columns, custom: x.columns.custom.filter((_, j) => j !== i) } }))} /></td>
+              </tr>
+            ))}
+            {!s.columns.custom.length && <tr><td colSpan={2} className="muted">{t.noCustom}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <button className="btn" style={{ marginTop: 12 }} onClick={() => setS((x) => ({ ...x, columns: { ...x.columns, custom: [...x.columns.custom, { id: uid('X'), name: '' }] } }))}><Icon name="plus" size={16} />{t.addColumn}</button>
+      <p className="muted small" style={{ marginTop: 14 }}>{t.colsOthers}</p>
+    </>
+  );
+}
+
 /* ---------------- hotels, drivers, staff ---------------- */
 
 function ListEditor<T extends { id: string; name: string }>({ title, help, rows, onChange, cols, prefix }: {
@@ -287,7 +373,7 @@ function RemoveBtn({ onYes }: { onYes: () => void }) {
 function Users({ me, say }: { me: Me; say: Say }) {
   const { t, lang } = useT();
   const [data, setData] = useState<UsersReply | null>(null);
-  const [form, setForm] = useState({ id: '', name: '', password: '', admin: false });
+  const [form, setForm] = useState<{ id: string; name: string; password: string; role: Role }>({ id: '', name: '', password: '', role: 'desk' });
   const [pw, setPw] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.users().then(setData).catch((e) => say(e.message, true)); }, [say]);
@@ -306,7 +392,9 @@ function Users({ me, say }: { me: Me; say: Say }) {
               <div key={u.id} className="user-row">
                 <span className="avatar" aria-hidden="true">{u.name.slice(0, 1).toUpperCase()}</span>
                 <div className="user-who"><b>{u.name}{u.id.toLowerCase() === me.user.toLowerCase() && <span className="badge quiet">{t.you}</span>}</b><small dir="ltr">{u.id}</small></div>
-                <label className="check"><input type="checkbox" checked={u.admin} disabled={busy || u.id.toLowerCase() === me.user.toLowerCase()} onChange={(e) => save({ id: u.id, admin: e.target.checked }, t.userSaved)} />{t.admin}</label>
+                <select className="select" value={u.role} aria-label={`${t.role} ${u.name}`} disabled={busy || u.id.toLowerCase() === me.user.toLowerCase()} onChange={(e) => save({ id: u.id, role: e.target.value as Role }, t.userSaved)}>
+                  {ROLES.map((r) => <option key={r} value={r}>{t.roles[r]}</option>)}
+                </select>
                 <span className="pw-set">
                   <input className="box" type="password" autoComplete="new-password" placeholder={t.newPassword} value={pw[u.id] ?? ''} onChange={(e) => setPw({ ...pw, [u.id]: e.target.value })} aria-label={`${t.newPassword} ${u.name}`} dir="ltr" />
                   {(pw[u.id] ?? '').length > 0 && <button className="btn small" disabled={busy} onClick={async () => { if (await save({ id: u.id, password: pw[u.id] }, t.userSaved)) setPw({ ...pw, [u.id]: '' }); }}>{t.setPassword}</button>}
@@ -317,12 +405,17 @@ function Users({ me, say }: { me: Me; say: Say }) {
           </div>
           <form className="form add-user" onSubmit={async (e) => {
             e.preventDefault();
-            if (await save(form, t.userSaved)) setForm({ id: '', name: '', password: '', admin: false });
+            if (await save(form, t.userSaved)) setForm({ id: '', name: '', password: '', role: 'desk' });
           }}>
             <label className="field">{t.userId}<input value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value.replace(/\s/g, '') })} autoComplete="off" dir="ltr" required /></label>
             <label className="field">{t.userName}<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" /></label>
             <label className="field">{t.password}<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" minLength={6} required dir="ltr" /></label>
-            <label className="check"><input type="checkbox" checked={form.admin} onChange={(e) => setForm({ ...form, admin: e.target.checked })} />{t.admin}</label>
+            <label className="field">{t.role}
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>
+                {ROLES.map((r) => <option key={r} value={r}>{t.roles[r]}</option>)}
+              </select>
+            </label>
+            <p className="muted small full">{t.roleHelp}</p>
             <div className="row-actions full"><button className="btn primary" type="submit" disabled={busy || !form.id || form.password.length < 6}><Icon name="plus" size={16} />{t.addUser}</button></div>
           </form>
           {data.nkerp.length > 0 && (

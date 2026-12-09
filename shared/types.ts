@@ -34,6 +34,7 @@ export interface Leg {
   place: string;        // Baghdad Airport / Najaf Airport / Saffan / Karbala / Hannanah, Kumail, Kufa
   flight?: string;      // "MS 627"
   transport: boolean;   // NKERP says the tour wants transport for this movement
+  nkerpTime?: string;   // the time NKERP has, when the desk's fixed transfer time replaced it
 }
 
 export interface Person {
@@ -45,6 +46,7 @@ export interface Person {
   infant: boolean;
   lead: boolean;
   family?: string;
+  phone?: string;       // mobile / WhatsApp number, when NKERP has one
 }
 
 export interface FlightStatus {
@@ -85,6 +87,18 @@ export interface RoutePrice { code: string; name?: string; ar?: string; prices: 
 export interface Hotel { id: string; name: string; ar?: string; area?: string; phone?: string; map?: string }
 export interface Driver { id: string; name: string; ar?: string; phone?: string; car?: string }
 export interface Contact { id: string; name: string; role?: string; phone?: string }
+/** Airport entry fee (dukhuliya) per vehicle kind, paid when a vehicle drops zaereen at that airport (departures only). */
+export interface Dukhuliya { place: string; prices: Record<VehicleType, number> }
+/** A column the desk added to the accounts sheet, typed per line. */
+export interface CustomColumn { id: string; name: string }
+
+/** The accounts sheet's own columns, in order. Any of them can be hidden in Settings → Columns. */
+export const ACCOUNT_COLUMNS = ['DATE', 'GROUP', 'TOUR ID', 'ROUTE', 'VEHICLE', 'PAX', 'QTY', 'PRICE', 'AMOUNT', 'NIDA', 'DUKHULIYA',
+  'VOUCHER NO.', 'IQD', 'USD'] as const;
+export type AccountColumn = (typeof ACCOUNT_COLUMNS)[number];
+
+/** Movements between Najaf and Karbala whose time the desk fixes (NKERP's sub-venue time is not used). */
+export type TransferKind = 'toKarbala' | 'fromKarbala';
 
 export interface Settings {
   fleet: Record<VehicleType, FleetSpec>;
@@ -100,6 +114,9 @@ export interface Settings {
   drivers: Driver[];
   contacts: Contact[];         // KGS staff and others the day plan goes to on WhatsApp
   whatsapp: { lang: 'en' | 'ar' };   // the language messages are written in by default
+  transferTimes: Partial<Record<TransferKind, string>>; // HH:MM every Najaf ↔ Karbala transfer leaves; blank = NKERP's time
+  dukhuliya: Dukhuliya[];      // airport entry fees on departures
+  columns: { hidden: string[]; custom: CustomColumn[] };   // accounts sheet columns: built-in ones hidden, and the desk's own
 }
 
 /** Planner kinds the desk starts with. Seats as the desk plans them; prices live in the routes. */
@@ -148,6 +165,9 @@ export const DEFAULT_SETTINGS: Settings = {
   drivers: [],
   contacts: [],
   whatsapp: { lang: 'en' },
+  transferTimes: { fromKarbala: '08:30', toKarbala: '10:30' },
+  dukhuliya: [{ place: 'Najaf Airport', prices: {} }, { place: 'Baghdad Airport', prices: {} }],
+  columns: { hidden: ['USD'], custom: [] },
 };
 
 export interface VehiclePlan {
@@ -167,6 +187,8 @@ export interface VehiclePlan {
   voucher?: string;
   route?: string;         // accounts route code typed for this vehicle (else the wave's)
   nida?: boolean;
+  dukhuliya?: boolean;    // false: no airport entry fee on this vehicle (else paid on departures to an airport with a rate)
+  extra?: Record<string, string>;  // the desk's own accounts columns (column id -> value)
 }
 
 export interface Wave {
@@ -194,7 +216,7 @@ export interface LegEdit { privatePax?: number; skipPax?: number; notes?: string
 export interface Pin { wave?: string; vehicle?: number }      // move a tour to another wave / vehicle
 export interface VehicleEdit {
   type?: VehicleType; allotted?: number; driver?: string; driverPhone?: string; notes?: string;
-  price?: number; voucher?: string; route?: string; nida?: boolean;
+  price?: number; voucher?: string; route?: string; nida?: boolean; dukhuliya?: boolean; extra?: Record<string, string>;
 }
 export interface WaveEdit { count?: Record<VehicleType, number>; vajba?: boolean; vajbaCount?: number }
 
@@ -205,8 +227,9 @@ export interface Edits {
   waves: Record<string, WaveEdit>;                         // fixed vehicle mix and vajba for a wave
   vehicles: Record<string, VehicleEdit>;                   // vehicle key -> edit
   hotels: Record<string, string>;                          // tour short (3556) -> hotel id
+  tourPhones: Record<string, string>;                      // tour short -> WhatsApp number of its leader or group
 }
-export const EMPTY_EDITS: Edits = { legs: {}, people: {}, pins: {}, waves: {}, vehicles: {}, hotels: {} };
+export const EMPTY_EDITS: Edits = { legs: {}, people: {}, pins: {}, waves: {}, vehicles: {}, hotels: {}, tourPhones: {} };
 
 export interface CarBooking {
   id: string;
@@ -229,6 +252,7 @@ export interface CarBooking {
   price?: number;         // IQD, for the accounts
   route?: string;
   voucher?: string;
+  extra?: Record<string, string>;  // the desk's own accounts columns
   createdAt: number;
 }
 
@@ -263,7 +287,10 @@ export interface SyncState {
   error?: string; sheetUrl?: string; running?: boolean; syncUser?: string; importedAt?: number; ms?: number;
 }
 
-export interface Me { user: string; name: string; admin: boolean }
+/** admin: everything, and users; desk: everything but users; vajba: only the vajba stock and the vajba packets of each pick-up. */
+export type Role = 'admin' | 'desk' | 'vajba';
+export const ROLES: Role[] = ['admin', 'desk', 'vajba'];
+export interface Me { user: string; name: string; admin: boolean; role: Role }
 
 export interface BoardState {
   now: number;
@@ -298,4 +325,4 @@ export interface DayRecord {
 /** What /api/day returns for a past date. */
 export interface DayView { date: string; legs: Leg[]; waves: Wave[]; tours: Record<string, TourInfo>; seatsByLeg: DayRecord['seats']; source: DayRecord['source'] }
 
-export interface User { id: string; name: string; admin: boolean; createdAt: number; by?: string }
+export interface User { id: string; name: string; admin: boolean; role: Role; createdAt: number; by?: string }
