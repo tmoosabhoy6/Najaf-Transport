@@ -155,35 +155,56 @@ export class Transport extends DurableObject<Env> {
   /* ---------- sign-in ---------- */
 
   /** Header sign-in checked recently: hash of the header → who, until when (so each request needs no password hash). */
-  private headerLogins = new Map<string, { user: string; until: number }>();
+  private headerLogins = new Map<string, { user: string; name: string; role: Role; kind: NonNullable<Session['kind']>; until: number }>();
 
   /**
-   * Sign-in by request header, for automated testing: X-Login-Token: "user:password" of a user made in
-   * Settings → Users, with that user's access. Checked like the sign-in form, wrong tries included.
+   * Sign-in by request header, for automated testing: X-Login-Token: "user:password", any login the sign-in
+   * form takes (a user from Settings → Users, an APP_LOGINS entry, or an NKERP login), with the same access.
+   * Checked like the form, wrong tries included; a login that passed is remembered for ten minutes.
    */
   private async headerSession(req: Request): Promise<Session | null> {
     const raw = req.headers.get('x-login-token');
     if (!raw) return null;
     const i = raw.indexOf(':');
     if (i < 1) return null;
-    const id = raw.slice(0, i).trim().toLowerCase(), password = raw.slice(i + 1);
-    const u = this.users()[id];
-    if (!u) return null;
+    const id = raw.slice(0, i).trim(), password = raw.slice(i + 1).slice(0, 200);
     const key = await hashToken(raw);
-    const hit = this.headerLogins.get(key);
-    if (!(hit && hit.user === u.id && hit.until > Date.now())) {
+    const now = Date.now();
+    let hit = this.headerLogins.get(key);
+    if (!(hit && hit.until > now)) {
       const ip = req.headers.get('cf-connecting-ip') ?? 'local';
       const f = this.fails.get(ip);
-      if (f && f.n >= 8 && f.until > Date.now()) return null;
-      if (!(await checkPassword(u, password))) {
-        const x = f && f.until > Date.now() ? f : { n: 0, until: Date.now() + 15 * 60_000 };
+      if (f && f.n >= 8 && f.until > now) return null;
+      const who = await this.checkLogin(id, password);
+      if (!who) {
+        const x = f && f.until > now ? f : { n: 0, until: now + 15 * 60_000 };
         x.n++; this.fails.set(ip, x);
         return null;
       }
-      this.headerLogins.set(key, { user: u.id, until: Date.now() + 10 * 60_000 });
+      hit = { ...who, until: now + 10 * 60_000 };
+      this.headerLogins.set(key, hit);
     }
-    const role = roleOf(u);
-    return { user: u.id, name: u.name, admin: role === 'admin', role, kind: 'user', at: Date.now(), exp: Date.now() + DAY };
+    // a user taken out of Settings → Users is refused at once
+    const u = hit.kind === 'user' ? this.users()[hit.user.toLowerCase()] : undefined;
+    if (hit.kind === 'user' && !u) return null;
+    const role = u ? roleOf(u) : hit.role;
+    return { user: hit.user, name: hit.name, admin: role === 'admin', role, kind: hit.kind, at: now, exp: now + DAY };
+  }
+
+  /** Is this a login the sign-in form would take? Without starting a session or counting wrong tries. */
+  private async checkLogin(id: string, password: string): Promise<{ user: string; name: string; role: Role; kind: NonNullable<Session['kind']> } | null> {
+    const u = this.users()[id.toLowerCase()];
+    if (u) return (await checkPassword(u, password)) ? { user: u.id, name: u.name, role: roleOf(u), kind: 'user' } : null;
+    const appName = appLogin(id, password, this.env.APP_LOGINS);
+    if (appName) return { user: id, name: appName, role: 'admin', kind: 'app' };
+    if (!allowed(id, this.env.ALLOWED_LOGINS)) return null;
+    // an NKERP login the app keeps (sealed) for the sync: compared here, so NKERP is not asked each time
+    const kept = this.get<Record<string, StoredLogin>>('logins', {})[id.toLowerCase()];
+    if (kept && !kept.failedAt && (await unseal(kept.secret, this.env.APP_SECRET)) === password) return { user: kept.id, name: kept.id, role: 'admin', kind: 'nkerp' };
+    try {
+      const who = await new Nkerp(() => ({ id, password })).verify();
+      return { user: id, name: who.name || id, role: 'admin', kind: 'nkerp' };
+    } catch { return null; }
   }
 
   private async session(req: Request): Promise<Session | null> {
