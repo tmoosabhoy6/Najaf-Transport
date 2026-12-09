@@ -162,11 +162,15 @@ export class Transport extends DurableObject<Env> {
    * form takes (a user from Settings → Users, an APP_LOGINS entry, or an NKERP login), with the same access.
    * Checked like the form, wrong tries included; a login that passed is remembered for ten minutes.
    */
+  /** Why a request's header sign-in was refused, told back in its 401 (never which part of the login was wrong). */
+  private headerWhy = new WeakMap<Request, 'format' | 'wait' | 'refused' | 'nkerp'>();
+
   private async headerSession(req: Request): Promise<Session | null> {
-    const raw = req.headers.get('x-login-token');
+    // the value as typed, without spaces around it or a word such as "Bearer" a secrets form may put first
+    const raw = req.headers.get('x-login-token')?.trim().replace(/^(bearer|token|basic)\s+/i, '');
     if (!raw) return null;
     const i = raw.indexOf(':');
-    if (i < 1) return null;
+    if (i < 1) { this.headerWhy.set(req, 'format'); return null; }
     const id = raw.slice(0, i).trim(), password = raw.slice(i + 1).slice(0, 200);
     const key = await hashToken(raw);
     const now = Date.now();
@@ -174,9 +178,11 @@ export class Transport extends DurableObject<Env> {
     if (!(hit && hit.until > now)) {
       const ip = req.headers.get('cf-connecting-ip') ?? 'local';
       const f = this.fails.get(ip);
-      if (f && f.n >= 8 && f.until > now) return null;
+      if (f && f.n >= 8 && f.until > now) { this.headerWhy.set(req, 'wait'); return null; }
       const who = await this.checkLogin(id, password);
+      if (who === 'unreachable') { this.headerWhy.set(req, 'nkerp'); return null; }
       if (!who) {
+        this.headerWhy.set(req, 'refused');
         const x = f && f.until > now ? f : { n: 0, until: now + 15 * 60_000 };
         x.n++; this.fails.set(ip, x);
         return null;
@@ -186,13 +192,13 @@ export class Transport extends DurableObject<Env> {
     }
     // a user taken out of Settings → Users is refused at once
     const u = hit.kind === 'user' ? this.users()[hit.user.toLowerCase()] : undefined;
-    if (hit.kind === 'user' && !u) return null;
+    if (hit.kind === 'user' && !u) { this.headerWhy.set(req, 'refused'); return null; }
     const role = u ? roleOf(u) : hit.role;
     return { user: hit.user, name: hit.name, admin: role === 'admin', role, kind: hit.kind, at: now, exp: now + DAY };
   }
 
   /** Is this a login the sign-in form would take? Without starting a session or counting wrong tries. */
-  private async checkLogin(id: string, password: string): Promise<{ user: string; name: string; role: Role; kind: NonNullable<Session['kind']> } | null> {
+  private async checkLogin(id: string, password: string): Promise<{ user: string; name: string; role: Role; kind: NonNullable<Session['kind']> } | 'unreachable' | null> {
     const u = this.users()[id.toLowerCase()];
     if (u) return (await checkPassword(u, password)) ? { user: u.id, name: u.name, role: roleOf(u), kind: 'user' } : null;
     const appName = appLogin(id, password, this.env.APP_LOGINS);
@@ -204,7 +210,7 @@ export class Transport extends DurableObject<Env> {
     try {
       const who = await new Nkerp(() => ({ id, password })).verify();
       return { user: id, name: who.name || id, role: 'admin', kind: 'nkerp' };
-    } catch { return null; }
+    } catch (e) { return e instanceof NkerpError && e.badLogin ? null : 'unreachable'; }
   }
 
   private async session(req: Request): Promise<Session | null> {
@@ -919,7 +925,10 @@ export class Transport extends DurableObject<Env> {
       return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
     }
     const session = await this.session(req);
-    if (!session) return json({ error: 'Sign in to open Najaf Transport', auth: true }, 401);
+    if (!session) {
+      const why = this.headerWhy.get(req);
+      return json({ error: 'Sign in to open Najaf Transport', auth: true, ...(why ? { header: why } : {}) }, why === 'wait' ? 429 : 401);
+    }
     const me: Me = { user: session.user, name: session.name, admin: session.admin, role: session.role ?? (session.admin ? 'admin' : 'desk') };
     if (path === 'session') return json(me);
 
