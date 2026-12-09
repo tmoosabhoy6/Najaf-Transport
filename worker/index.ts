@@ -154,9 +154,41 @@ export class Transport extends DurableObject<Env> {
 
   /* ---------- sign-in ---------- */
 
+  /** Header sign-in checked recently: hash of the header → who, until when (so each request needs no password hash). */
+  private headerLogins = new Map<string, { user: string; until: number }>();
+
+  /**
+   * Sign-in by request header, for automated testing: X-Login-Token: "user:password" of a user made in
+   * Settings → Users, with that user's access. Checked like the sign-in form, wrong tries included.
+   */
+  private async headerSession(req: Request): Promise<Session | null> {
+    const raw = req.headers.get('x-login-token');
+    if (!raw) return null;
+    const i = raw.indexOf(':');
+    if (i < 1) return null;
+    const id = raw.slice(0, i).trim().toLowerCase(), password = raw.slice(i + 1);
+    const u = this.users()[id];
+    if (!u) return null;
+    const key = await hashToken(raw);
+    const hit = this.headerLogins.get(key);
+    if (!(hit && hit.user === u.id && hit.until > Date.now())) {
+      const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+      const f = this.fails.get(ip);
+      if (f && f.n >= 8 && f.until > Date.now()) return null;
+      if (!(await checkPassword(u, password))) {
+        const x = f && f.until > Date.now() ? f : { n: 0, until: Date.now() + 15 * 60_000 };
+        x.n++; this.fails.set(ip, x);
+        return null;
+      }
+      this.headerLogins.set(key, { user: u.id, until: Date.now() + 10 * 60_000 });
+    }
+    const role = roleOf(u);
+    return { user: u.id, name: u.name, admin: role === 'admin', role, kind: 'user', at: Date.now(), exp: Date.now() + DAY };
+  }
+
   private async session(req: Request): Promise<Session | null> {
     const token = readCookie(req);
-    if (!token) return null;
+    if (!token) return this.headerSession(req);
     const s = this.get<Record<string, Session>>('sessions', {})[await hashToken(token)];
     if (!s || s.exp < Date.now()) return null;
     // an app user removed in Settings is signed out at once
@@ -391,6 +423,7 @@ export class Transport extends DurableObject<Env> {
       users[a.id.toLowerCase()] = { id: a.id, name: a.name, admin: true, ...(await hashPassword(a.password)), createdAt: Date.now(), by: 'Najaf desk app' };
     }
     this.put('users', users);
+    this.headerLogins.clear();
 
     // past days
     const codeToId = new Map<string, number>();
@@ -1030,6 +1063,7 @@ export class Transport extends DurableObject<Env> {
           } as StoredUser;
         }
         this.put('users', users);
+        this.headerLogins.clear();
         this.log('info', `${me.name} ${body.remove ? 'removed' : 'saved'} the user ${id}`);
       }
       const list: User[] = Object.values(users).map((u) => ({ id: u.id, name: u.name, admin: roleOf(u) === 'admin', role: roleOf(u), createdAt: u.createdAt, by: u.by }))

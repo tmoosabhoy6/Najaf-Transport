@@ -79,8 +79,13 @@ npm test
 npm run deploy
 ```
 
-**Every push to `main` deploys automatically** (Cloudflare Workers Builds, trigger "Deploy from main": `npm run build`,
-then `npx wrangler deploy`). Build logs are in the Cloudflare dashboard under Workers → najaf-transport → Deployments.
+**Every push to `main` deploys automatically** (Cloudflare Workers Builds, trigger "Deploy main": `npm test && npm run build`,
+then `npx wrangler deploy`; a failing test stops the deploy; changes to `*.md` alone do not build). Build logs are in
+the Cloudflare dashboard under Workers → najaf-transport → Deployments.
+
+**Testing the live app:** a request can also sign in with the header `X-Login-Token: user:password`, for a
+user made in Settings → Users (with that user's access; wrong tries count as at the sign-in form). A Claude Code
+session keeps the test login as a network secret for this host, so the value never appears in the session.
 
 `npm run deploy` deploys by hand from any checkout, through `scripts/deploy.mjs`, which also works in a Claude
 Code cloud session. Keep `package-lock.json` in step with `package.json` (run `npm install` after changing
