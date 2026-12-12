@@ -1175,7 +1175,8 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
 .file-add .field { flex: 1 1 160px; }
 .file-add .field.grow { flex: 2 1 220px; }
 .file-add .field input { min-height: 38px; }
-.file-add .or { align-self: end; line-height: 38px; }
+.file-add .or-upload { display: inline-flex; align-items: center; gap: 10px; }
+.file-add .or { line-height: 38px; }
 .file-add .btn { min-height: 38px; }
 .btn.upload { cursor: pointer; }
 .btn.upload:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

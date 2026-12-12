@@ -63,12 +63,14 @@ export function Files({ board, section, run, say, me }: { board: Board; section:
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t.fileLinkPh} dir="ltr" inputMode="url" autoComplete="off" />
         </label>
         <button className="btn" type="submit" disabled={!name.trim() || !url.trim()}><Icon name="link" size={16} />{t.addLink}</button>
-        <span className="muted small or">{t.linkOrUpload}</span>
-        <label className={`btn primary upload${busy ? ' busy' : ''}`}>
-          <Icon name="upload" size={16} />{busy ? t.uploading : t.uploadFile}
-          <input ref={input} type="file" className="sr" disabled={busy} onChange={(e) => void upload(e.target.files?.[0])}
-            accept=".xlsx,.xls,.xlsm,.csv,.pdf,.docx,.doc,.png,.jpg,.jpeg,.ods,.txt" />
-        </label>
+        <span className="or-upload">
+          <span className="muted small or">{t.linkOrUpload}</span>
+          <label className={`btn primary upload${busy ? ' busy' : ''}`}>
+            <Icon name="upload" size={16} />{busy ? t.uploading : t.uploadFile}
+            <input ref={input} type="file" className="sr" disabled={busy} onChange={(e) => void upload(e.target.files?.[0])}
+              accept=".xlsx,.xls,.xlsm,.csv,.pdf,.docx,.doc,.png,.jpg,.jpeg,.ods,.txt" />
+          </label>
+        </span>
       </form>
     </section>
   );
