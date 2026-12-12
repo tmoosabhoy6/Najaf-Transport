@@ -98,6 +98,11 @@ login the sign-in form takes (Settings → Users, `APP_LOGINS`, or an NKERP ITS 
 access; wrong tries count as at the sign-in form. A Claude Code
 session keeps the test login as a network secret for this host, so the value never appears in the session.
 
+**Test key** (no one's password): a Claude session makes a long random key, sets the Worker secret `TEST_KEY` to
+`<sha256 of the key>.<expiry in ms>` (at most 30 days ahead) through the Cloudflare API, and sends the key as
+`X-Test-Key`. It signs in as the admin "Claude (testing)", and its first use is noted in the sync log. Each new key
+replaces the last; deleting the secret turns the test key off.
+
 `npm run deploy` deploys by hand from any checkout, through `scripts/deploy.mjs`, which also works in a Claude
 Code cloud session. Keep `package-lock.json` in step with `package.json` (run `npm install` after changing
 dependencies): the Cloudflare build uses `npm ci`.

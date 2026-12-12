@@ -19,7 +19,7 @@ import {
   type Role, type Settings, type StockItem, type SyncEvent, type SyncState, type TourInfo, type User, type VajbaLedger, type Wave,
 } from '../shared/types.ts';
 import {
-  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, headerShape, parseLoginHeader, readCookie, seal, SESSION_DAYS, setCookie, unseal,
+  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, headerShape, parseLoginHeader, testKeyOk, readCookie, seal, SESSION_DAYS, setCookie, unseal,
   type Session, type StoredLogin, type StoredUser,
 } from './auth.ts';
 import { deskCar, deskDates, deskLegs, mergeLists, strayKinds, waveFor, type DeskAlloc, type DeskExport } from './desk.ts';
@@ -37,6 +37,8 @@ interface Env {
   DESK?: DurableObjectNamespace;
   APP_SECRET?: string;
   APP_LOGINS?: string;
+  /** "<sha256 of the test key>.<expires ms>": see testKeyOk. Unset = no test key. */
+  TEST_KEY?: string;
   ALLOWED_LOGINS?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON?: string;
   SHEET_ID: string;
@@ -176,6 +178,8 @@ export class Transport extends DurableObject<Env> {
 
   private async headerSession(req: Request): Promise<Session | null> {
     // the value as typed, without spaces around it or a word such as "Bearer" a secrets form may put first, or base64 as "Basic" sends it
+    const testKey = req.headers.get('x-test-key');
+    if (testKey?.trim()) return this.testKeySession(req, testKey);
     const header = req.headers.get('x-login-token');
     if (!header?.trim()) return null;
     const login = parseLoginHeader(header);
@@ -204,6 +208,25 @@ export class Transport extends DurableObject<Env> {
     if (hit.kind === 'user' && !u) { this.headerWhy.set(req, 'refused'); return null; }
     const role = u ? roleOf(u) : hit.role;
     return { user: hit.user, name: hit.name, admin: role === 'admin', role, kind: hit.kind, at: now, exp: now + DAY };
+  }
+
+  /** Sign-in by the test key (X-Test-Key): an admin named "Claude (testing)", wrong tries counted like the form's. */
+  private testKeyUsed = '';
+  private async testKeySession(req: Request, key: string): Promise<Session | null> {
+    const now = Date.now();
+    const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+    const f = this.fails.get(ip);
+    if (f && f.n >= 8 && f.until > now) { this.headerWhy.set(req, 'wait'); return null; }
+    if (!(await testKeyOk(key, this.env.TEST_KEY, now))) {
+      this.headerWhy.set(req, 'refused');
+      const x = f && f.until > now ? f : { n: 0, until: now + 15 * 60_000 };
+      x.n++; this.fails.set(ip, x);
+      return null;
+    }
+    // said once in the sync log for each key, so the desk can see when the test key was used
+    const stamp = (this.env.TEST_KEY ?? '').slice(0, 12);
+    if (this.testKeyUsed !== stamp) { this.testKeyUsed = stamp; this.log('info', 'Claude signed in with the test key to check the app'); }
+    return { user: 'claude-test', name: 'Claude (testing)', admin: true, role: 'admin', kind: 'app', at: now, exp: now + DAY };
   }
 
   /** Is this a login the sign-in form would take? Without starting a session or counting wrong tries. */

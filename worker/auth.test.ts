@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headerShape, parseLoginHeader, vajbaMay } from './auth.ts';
+import { hashToken, headerShape, parseLoginHeader, testKeyOk, vajbaMay } from './auth.ts';
 import { phoneOf } from './nkerp.ts';
 
 test('a vajba login can only work on vajba', () => {
@@ -56,4 +56,17 @@ test('the test login header is read as typed, after a word, or base64 like a Bas
 test('an unreadable header is described by its marks and length only', () => {
   assert.deepEqual(headerShape(' ab12 c#d '), { length: 8, marks: ['space', '#'], words: 2 });
   assert.deepEqual(headerShape('secret'), { length: 6, marks: [], words: 1 });
+});
+
+test('the test key works only as stored, before it expires', async () => {
+  const key = 'k'.repeat(20) + 'x9'.repeat(10);
+  const now = 1_800_000_000_000;
+  const stored = `${await hashToken(key)}.${now + 86_400_000}`;
+  assert.equal(await testKeyOk(key, stored, now), true);
+  assert.equal(await testKeyOk(key + 'y', stored, now), false, 'another key');
+  assert.equal(await testKeyOk(key, stored, now + 2 * 86_400_000), false, 'expired');
+  assert.equal(await testKeyOk(key, `${await hashToken(key)}.${now + 40 * 86_400_000}`, now), false, 'too far ahead');
+  assert.equal(await testKeyOk(key, undefined, now), false, 'no secret set');
+  assert.equal(await testKeyOk('short', `${await hashToken('short')}.${now + 1000}`, now), false, 'too short');
+  assert.equal(await testKeyOk('', stored, now), false);
 });

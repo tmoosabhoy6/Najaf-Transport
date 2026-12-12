@@ -157,6 +157,23 @@ export function headerShape(value: string): { length: number; marks: string[]; w
   return { length: v.length, marks, words: v.split(/\s+/).filter(Boolean).length };
 }
 
+/**
+ * The test key, for Claude's checks of the live app without anyone's password. The Worker secret TEST_KEY holds only the
+ * key's SHA-256 (hex) and when it stops working: "<sha256>.<expires, ms since 1970>". A new key is made for each test
+ * session and the secret replaced, so an old key stops at once; an unrenewed one stops at its expiry (at most 30 days).
+ */
+export async function testKeyOk(given: string | null | undefined, stored: string | undefined, now = Date.now()): Promise<boolean> {
+  const key = (given ?? '').trim();
+  const m = /^([0-9a-f]{64})\.(\d{10,16})$/.exec((stored ?? '').trim());
+  if (!m || key.length < 32 || key.length > 200) return false;
+  const until = Number(m[2]);
+  if (!(until > now) || until > now + 31 * 86_400_000) return false;
+  const h = await hashToken(key);
+  let diff = 0;
+  for (let i = 0; i < 64; i++) diff |= h.charCodeAt(i) ^ m[1].charCodeAt(i);
+  return diff === 0;
+}
+
 /* ---------------- the vajba login ---------------- */
 
 const VAJBA_WAVE_FIELDS = new Set(['vajba', 'vajbaCount', 'vajbaPacket']);
