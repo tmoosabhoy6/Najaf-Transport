@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLoginHeader, vajbaMay } from './auth.ts';
+import { headerShape, parseLoginHeader, vajbaMay } from './auth.ts';
 import { phoneOf } from './nkerp.ts';
 
 test('a vajba login can only work on vajba', () => {
@@ -39,7 +39,21 @@ test('the test login header is read as typed, after a word, or base64 like a Bas
   const basic = 'Basic ' + Buffer.from('2034:pässword').toString('base64');
   assert.deepEqual(parseLoginHeader(basic), { id: '2034', password: 'pässword', raw: '2034:pässword' });
   assert.equal(parseLoginHeader(Buffer.from('2034:pw').toString('base64'))?.password, 'pw');
+  assert.equal(parseLoginHeader(Buffer.from('2034:pw').toString('base64url'))?.password, 'pw');
+  assert.deepEqual(parseLoginHeader('{"user":"2034","password":"p w:x"}'), { id: '2034', password: 'p w:x', raw: '2034:p w:x' });
+  assert.equal(parseLoginHeader('{"Username": 2034, "Password": "pw"}')?.id, '2034');
+  assert.equal(parseLoginHeader('user=2034&password=pw')?.password, 'pw');
+  assert.equal(parseLoginHeader('username=2034\npassword=pw')?.id, '2034');
+  assert.deepEqual(parseLoginHeader('2034 pw'), { id: '2034', password: 'pw', raw: '2034:pw' });
+  assert.equal(parseLoginHeader('2034\npw')?.password, 'pw');
+  assert.equal(parseLoginHeader('2034 / pw')?.password, 'pw');
+  assert.equal(parseLoginHeader('"2034:pw"')?.id, '2034');
   assert.equal(parseLoginHeader('justapassword'), null);
   assert.equal(parseLoginHeader(':nouser'), null);
   assert.equal(parseLoginHeader(''), null);
+});
+
+test('an unreadable header is described by its marks and length only', () => {
+  assert.deepEqual(headerShape(' ab12 c#d '), { length: 8, marks: ['space', '#'], words: 2 });
+  assert.deepEqual(headerShape('secret'), { length: 6, marks: [], words: 1 });
 });

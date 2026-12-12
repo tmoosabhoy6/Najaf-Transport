@@ -94,24 +94,67 @@ export async function checkPassword(u: StoredUser, password: string) {
 /* ---------------- sign-in by request header ---------------- */
 
 /**
- * The X-Login-Token value as "user:password". Taken as typed, with or without a word such as "Bearer" before it, and
- * also base64-encoded the way a "Basic" credential is sent. Null when it is neither.
+ * The X-Login-Token value: a login as "user:password". Taken as typed, with or without a word such as "Bearer" before
+ * it; base64-encoded the way a "Basic" credential is sent; as JSON ({"user": …, "password": …}) or form fields
+ * (user=…&password=…); or with a space, tab, line break, "|", "/", "," or ";" in place of the colon. Null when none fit.
  */
 export function parseLoginHeader(value: string | null | undefined): { id: string; password: string; raw: string } | null {
   let raw = (value ?? '').trim();
+  if (/^["'].*["']$/s.test(raw) && raw.length > 1) raw = raw.slice(1, -1).trim();
   const word = /^(bearer|token|basic)\s+/i.exec(raw);
   if (word) raw = raw.slice(word[0].length).trim();
   if (!raw) return null;
-  if (raw.indexOf(':') < 1 && /^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
-    try {
-      const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-      const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
-      if (decoded.indexOf(':') >= 1) raw = decoded;
-    } catch { /* not base64 */ }
+  return loginOf(raw) ?? loginOf(fromBase64(raw) ?? '');
+}
+
+const ID_KEYS = ['user', 'username', 'id', 'login', 'its', 'userid', 'user_id'];
+const PW_KEYS = ['password', 'pass', 'pw', 'pwd', 'secret'];
+
+function loginOf(raw: string): { id: string; password: string; raw: string } | null {
+  raw = raw.trim();
+  if (!raw) return null;
+  const pick = (get: (k: string) => unknown) => {
+    const id = ID_KEYS.map(get).find((x) => typeof x === 'string' || typeof x === 'number');
+    const pw = PW_KEYS.map(get).find((x) => typeof x === 'string');
+    return id !== undefined && String(id).trim() && typeof pw === 'string' && pw ? { id: String(id).trim(), password: pw.slice(0, 200), raw: `${String(id).trim()}:${pw}` } : null;
+  };
+  if (raw.startsWith('{')) {
+    try { const o = JSON.parse(raw) as Record<string, unknown>; const low = Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v])); return pick((k) => low[k]); } catch { return null; }
   }
-  const i = raw.indexOf(':');
-  if (i < 1) return null;
-  return { id: raw.slice(0, i).trim(), password: raw.slice(i + 1).slice(0, 200), raw };
+  if (/^[\w.-]+=/.test(raw) && /[&;\n]/.test(raw)) {
+    const f = new URLSearchParams(raw.replace(/[;\n]\s*/g, '&'));
+    const low = new Map([...f.entries()].map(([k, v]) => [k.toLowerCase().trim(), v.trim()]));
+    const hit = pick((k) => low.get(k));
+    if (hit) return hit;
+  }
+  const colon = raw.indexOf(':');
+  if (colon >= 1) return { id: raw.slice(0, colon).trim(), password: raw.slice(colon + 1).slice(0, 200), raw };
+  const sep = /\s*[|/,;]\s*|\s+/.exec(raw);
+  if (sep && sep.index >= 1) {
+    const id = raw.slice(0, sep.index).trim();
+    const password = raw.slice(sep.index + sep[0].length).trim();
+    if (id && password) return { id, password: password.slice(0, 200), raw: `${id}:${password}` };
+  }
+  return null;
+}
+
+function fromBase64(raw: string): string | null {
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(raw) || raw.length < 4) return null;
+  try {
+    const bytes = Uint8Array.from(atob(raw.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch { return null; }
+}
+
+/**
+ * What a header value that could not be read looks like, to say back in its 401 so the secret can be fixed: its length
+ * and the marks in it other than letters and digits. Never any letter or digit of it.
+ */
+export function headerShape(value: string): { length: number; marks: string[]; words: number } {
+  const v = value.trim();
+  const names: Record<string, string> = { ' ': 'space', '\t': 'tab', '\n': 'line break', '\r': 'line break' };
+  const marks = [...new Set([...v].filter((c) => !/[\p{L}\p{N}]/u.test(c)).map((c) => names[c] ?? c))];
+  return { length: v.length, marks, words: v.split(/\s+/).filter(Boolean).length };
 }
 
 /* ---------------- the vajba login ---------------- */

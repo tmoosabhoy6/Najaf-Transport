@@ -19,7 +19,7 @@ import {
   type Role, type Settings, type StockItem, type SyncEvent, type SyncState, type TourInfo, type User, type VajbaLedger, type Wave,
 } from '../shared/types.ts';
 import {
-  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, parseLoginHeader, readCookie, seal, SESSION_DAYS, setCookie, unseal,
+  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, headerShape, parseLoginHeader, readCookie, seal, SESSION_DAYS, setCookie, unseal,
   type Session, type StoredLogin, type StoredUser,
 } from './auth.ts';
 import { deskCar, deskDates, deskLegs, mergeLists, strayKinds, waveFor, type DeskAlloc, type DeskExport } from './desk.ts';
@@ -171,13 +171,15 @@ export class Transport extends DurableObject<Env> {
    */
   /** Why a request's header sign-in was refused, told back in its 401 (never which part of the login was wrong). */
   private headerWhy = new WeakMap<Request, 'format' | 'wait' | 'refused' | 'nkerp'>();
+  /** For a value that could not be read: its length and marks, never its letters or digits (see headerShape). */
+  private headerLook = new WeakMap<Request, ReturnType<typeof headerShape>>();
 
   private async headerSession(req: Request): Promise<Session | null> {
     // the value as typed, without spaces around it or a word such as "Bearer" a secrets form may put first, or base64 as "Basic" sends it
     const header = req.headers.get('x-login-token');
     if (!header?.trim()) return null;
     const login = parseLoginHeader(header);
-    if (!login) { this.headerWhy.set(req, 'format'); return null; }
+    if (!login) { this.headerWhy.set(req, 'format'); this.headerLook.set(req, headerShape(header)); return null; }
     const { id, password, raw } = login;
     const key = await hashToken(raw);
     const now = Date.now();
@@ -1005,7 +1007,8 @@ export class Transport extends DurableObject<Env> {
     const session = await this.session(req);
     if (!session) {
       const why = this.headerWhy.get(req);
-      return json({ error: 'Sign in to open Najaf Transport', auth: true, ...(why ? { header: why } : {}) }, why === 'wait' ? 429 : 401);
+      const look = this.headerLook.get(req);
+      return json({ error: 'Sign in to open Najaf Transport', auth: true, ...(why ? { header: why } : {}), ...(look ? { headerLooks: look } : {}) }, why === 'wait' ? 429 : 401);
     }
     const me: Me = { user: session.user, name: session.name, admin: session.admin, role: session.role ?? (session.admin ? 'admin' : 'desk') };
     if (path === 'session') return json(me);
