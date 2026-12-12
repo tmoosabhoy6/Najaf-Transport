@@ -7,6 +7,7 @@ import {
   LUGGAGE_KINDS, type Choice, type Edits, type FleetSpec, type Kind, type Leg, type Settings, type TourInfo, type TransferKind,
   type VehicleEdit, type VehiclePlan, type VehicleType, type Wave, type WaveEdit,
 } from './types.ts';
+import { packetFor } from './vajba.ts';
 
 /* ---------------- names ---------------- */
 
@@ -280,6 +281,7 @@ export function plan({ legs, tours, edits, settings, seats }: PlanInput): PlanOu
     const used = vehicles.filter((v) => v.seated > 0 || v.manual || fixed);
     const counted = used.reduce((a, v) => a + v.vajba, 0);
     const vajba = vajbaOn ? (we.vajbaCount != null ? Math.max(0, Math.round(we.vajbaCount)) : counted) : 0;
+    const vajbaPacket = packetFor(w.kind, we, settings);
     vajbaByDate[w.date] = (vajbaByDate[w.date] || 0) + vajba;
     const times = w.legs.map((l) => l.time).sort();
     out.push({
@@ -294,6 +296,7 @@ export function plan({ legs, tours, edits, settings, seats }: PlanInput): PlanOu
       vehicles: used,
       vajba,
       vajbaOn,
+      vajbaPacket,
       route: routeCode(w.kind, w.place),
       manual: Boolean(fixed) || w.legs.some((l) => edits.pins[l.key]) || used.some((v) => v.manual),
     });
@@ -383,6 +386,8 @@ export function rekeyTransfers(before: Leg[], after: Leg[], tours: Record<string
     const vajba = sources.map((w) => edits.waves[w.key]?.vajba).find((v) => v !== undefined);
     if (vajba !== undefined) we.vajba = vajba;
     if (sources.length === 1 && edits.waves[sources[0].key]?.vajbaCount != null) we.vajbaCount = edits.waves[sources[0].key].vajbaCount;
+    const packet = sources.map((w) => edits.waves[w.key]?.vajbaPacket).find((v) => v !== undefined);
+    if (packet !== undefined) we.vajbaPacket = packet;
     // what the desk typed on each old vehicle (driver, price, voucher …), without a kind change, which the count carries
     const kept = (v: VehiclePlan) => {
       const { type: _type, ...rest } = edits.vehicles[v.key] ?? {};

@@ -92,8 +92,16 @@ function waveLines(w: Wave, ctx: MessageContext, lang: Lang, full: boolean): str
     const drv = v.driver ? `${t.driver} ${v.driver}${v.driverPhone ? ` (${v.driverPhone})` : ''}` : t.noDriver;
     out.push(`  🚌 ${name} · ${seats} · ${drv}`);
   }
-  if (w.vajba) out.push(`${t.vajba}: ${w.vajba} ${w.vajba === 1 ? t.packet : t.packets}`);
+  if (w.vajba) out.push(`${t.vajba}: ${w.vajba} ${w.vajba === 1 ? t.packet : t.packets}${kindOf(w.vajbaPacket, s, lang)}`);
   return out;
+}
+
+/** " (Water only)" when the desk has more than one kind of packet. */
+function kindOf(id: string, s: Settings, lang: Lang) {
+  const kinds = s.vajbaPackets ?? [];
+  if (kinds.length < 2) return '';
+  const k = kinds.find((x) => x.id === id);
+  return k ? ` (${nm(k, lang)})` : '';
 }
 
 /** One pick-up: for its drivers, musaid and staff. */
@@ -110,7 +118,12 @@ export function dayMessage(date: string, waves: Wave[], ctx: MessageContext, lan
   if (!day.length) out.push('', t.none);
   for (const w of day) out.push('', ...waveLines(w, ctx, lang, false));
   const vajba = day.reduce((a, w) => a + w.vajba, 0);
-  if (vajba) out.push('', `${t.vajba}: ${vajba} ${vajba === 1 ? t.packet : t.packets}`);
+  if (vajba) {
+    const by = new Map<string, number>();
+    for (const w of day) if (w.vajba) by.set(w.vajbaPacket, (by.get(w.vajbaPacket) ?? 0) + w.vajba);
+    const split = by.size > 1 ? ` · ${[...by].map(([id, n]) => `${n}${kindOf(id, ctx.settings, lang)}`).join(', ')}` : '';
+    out.push('', `${t.vajba}: ${vajba} ${vajba === 1 ? t.packet : t.packets}${split || (by.size ? kindOf([...by.keys()][0], ctx.settings, lang) : '')}`);
+  }
   return out.join('\n');
 }
 

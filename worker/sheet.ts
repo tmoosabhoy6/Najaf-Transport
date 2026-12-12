@@ -6,11 +6,12 @@
  *   3. rewrites the tabs whose content changed.
  * NKERP columns are always rewritten from NKERP; only the columns marked editable are read back.
  */
+import { answerText } from '../shared/feedback.ts';
 import { carMessage } from '../shared/messages.ts';
 import { choiceOf, diffMin, flightKey, fromMin, liveTime, pickupTime, specOf } from '../shared/plan.ts';
 import {
   CHOICE_LABEL, DEFAULT_FLEET, KIND_LABEL, KINDS, type BoardState, type CarBooking, type Choice, type Edits,
-  type Kind, type StockItem, type VehicleType,
+  type FeedbackResponse, type Kind, type StockItem, type VehicleType,
 } from '../shared/types.ts';
 import type { Sheets } from './google.ts';
 
@@ -71,6 +72,11 @@ export const TABS: Tab[] = [
     widths: [70, 180, 80, 84, 140, 100, 120, 100, 100, 100, 90, 90],
     editable: ['Item', 'Unit', 'Per packet', 'Stock on count date', 'Count date', 'Received since', 'Days to keep'],
     isoDateCols: ['Count date'],
+  },
+  {
+    name: 'Feedback', color: [0.75, 0.45, 0.1],
+    headers: ['Time', 'Tour', 'Language', 'Question 1', 'Question 2', 'Question 3', 'Question 4'],
+    widths: [130, 70, 80, 160, 160, 160, 360], editable: [],
   },
   {
     name: 'Daily totals', color: [0.35, 0.35, 0.4],
@@ -171,6 +177,7 @@ export interface Derived {
   seatsByLeg: Record<string, { seats: number; privatePax: number; skipped: number; perPerson: boolean }>;
   usedSince: Record<string, number>;
   neededFor: Record<string, number>;
+  feedback?: FeedbackResponse[];
 }
 
 function rows(tab: Tab, d: Derived): { key: string; cells: Cell[] }[] {
@@ -224,6 +231,8 @@ function rows(tab: Tab, d: Derived): { key: string; cells: Cell[] }[] {
           ws.reduce((a, w) => a + w.vajba, 0)] };
       });
     }
+    case 'Feedback': return (d.feedback ?? []).slice(0, 2000).map((r) => ({ key: r.id, cells: [stamp(r.at), r.tour ? tourNo(r.tour) : '', r.lang === 'ar' ? 'Arabic' : 'English',
+      ...['q1', 'q2', 'q3', 'q4'].map((q) => { const a = r.answers.find((x) => x.id === q); return a ? `${answerText(a)}${a.type === 'rating' ? ' / 5' : ''}` : ''; })] }));
     case 'Sync log': return b.log.slice(0, 150).map((e, i) => ({ key: String(i), cells: [stamp(e.at), e.level, e.text] }));
   }
   return [];

@@ -97,6 +97,12 @@ export const ACCOUNT_COLUMNS = ['DATE', 'GROUP', 'TOUR ID', 'ROUTE', 'VEHICLE', 
   'VOUCHER NO.', 'IQD', 'USD'] as const;
 export type AccountColumn = (typeof ACCOUNT_COLUMNS)[number];
 
+/**
+ * A kind of vajba packet and the stock items in it: a full packet (every item), three items, water only …
+ * Each pick-up gives one kind; stock used and needed count only the items in it.
+ */
+export interface VajbaPacket { id: string; name: string; ar?: string; all?: boolean; items: string[] }
+
 /** Movements between Najaf and Karbala whose time the desk fixes (NKERP's sub-venue time is not used). */
 export type TransferKind = 'toKarbala' | 'fromKarbala';
 
@@ -104,6 +110,8 @@ export interface Settings {
   fleet: Record<VehicleType, FleetSpec>;
   waveMinutes: number;         // legs of the same kind and place within this many minutes share vehicles
   vajbaKinds: Kind[];          // movements that get a vajba packet
+  vajbaPackets: VajbaPacket[]; // the packet kinds (the first is the default)
+  vajbaPacketByKind: Partial<Record<Kind, string>>; // the packet kind each movement gets unless a pick-up says otherwise
   staffPerVehicle: number;     // musaid / staff riding along, counted for vajba only
   infantsTakeSeat: boolean;
   pickupLead: Record<string, number>; // minutes before a departure flight the vehicle leaves Najaf, by place
@@ -155,6 +163,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fleet: DEFAULT_FLEET,
   waveMinutes: 45,
   vajbaKinds: ['arrival', 'departure', 'toKarbala', 'fromKarbala', 'atraf1', 'atraf2'],
+  vajbaPackets: [],            // made from the stock list until the desk sets them (shared/vajba.ts defaultPackets)
+  vajbaPacketByKind: {},
   staffPerVehicle: 0,
   infantsTakeSeat: false,
   pickupLead: { 'Baghdad Airport': 480, 'Najaf Airport': 210, 'Basra Airport': 600, Saffan: 420 },
@@ -207,6 +217,7 @@ export interface Wave {
   vehicles: VehiclePlan[];
   vajba: number;
   vajbaOn: boolean;       // this pick-up gets vajba (by kind in Settings, or switched on / off here)
+  vajbaPacket: string;    // the packet kind given (VajbaPacket id)
   route: string;          // accounts route code: N-BA-N, N-NA, N-K, HANNANA …
   manual: boolean;
 }
@@ -218,7 +229,7 @@ export interface VehicleEdit {
   type?: VehicleType; allotted?: number; driver?: string; driverPhone?: string; notes?: string;
   price?: number; voucher?: string; route?: string; nida?: boolean; dukhuliya?: boolean; extra?: Record<string, string>;
 }
-export interface WaveEdit { count?: Record<VehicleType, number>; vajba?: boolean; vajbaCount?: number }
+export interface WaveEdit { count?: Record<VehicleType, number>; vajba?: boolean; vajbaCount?: number; vajbaPacket?: string }
 
 export interface Edits {
   legs: Record<string, LegEdit>;
@@ -267,6 +278,45 @@ export interface StockItem {
   reorderDays: number;    // keep enough for this many days ahead
 }
 
+/** Packets handed out per day, by packet kind (kept after the day leaves the board, so stock stays right). */
+export type VajbaLedger = Record<string, Record<string, number>>;
+
+/** A file the desk keeps with the app: a link (OneDrive, Google Sheets …) or a file uploaded to it. */
+export type FileSection = 'vajba' | 'accounts';
+export const FILE_SECTIONS: FileSection[] = ['vajba', 'accounts'];
+export interface LinkedFile {
+  id: string;
+  section: FileSection;
+  name: string;           // "Vajba register", "Maintenance", "Arabaana rounds"
+  url?: string;           // a link
+  fileName?: string;      // an upload
+  size?: number;
+  type?: string;
+  note?: string;
+  by: string;
+  at: number;
+}
+
+/* ---------------- feedback from zaereen ---------------- */
+
+export type QuestionType = 'rating' | 'yesno' | 'text';
+export const QUESTION_TYPES: QuestionType[] = ['rating', 'yesno', 'text'];
+export interface FeedbackQuestion { id: string; text: string; ar?: string; type: QuestionType }
+export interface FeedbackForm { title: string; titleAr?: string; open: boolean; questions: FeedbackQuestion[] }
+export const FEEDBACK_QUESTIONS = 4;
+export const DEFAULT_FEEDBACK: FeedbackForm = {
+  title: 'Your transport in Najaf', titleAr: 'تنقلكم في النجف', open: true,
+  questions: [
+    { id: 'q1', text: 'How was the transport overall?', ar: 'كيف كان النقل بشكل عام؟', type: 'rating' },
+    { id: 'q2', text: 'Was the vehicle there on time?', ar: 'هل كانت المركبة في الوقت المحدد؟', type: 'yesno' },
+    { id: 'q3', text: 'How was the driver?', ar: 'كيف كان السائق؟', type: 'rating' },
+    { id: 'q4', text: 'Anything we can do better?', ar: 'هل من شيء يمكننا تحسينه؟', type: 'text' },
+  ],
+};
+/** One zair's answers, with each question as it was asked then (the questions may change later). */
+export interface FeedbackAnswer { id: string; text: string; type: QuestionType; value: number | boolean | string }
+export interface FeedbackResponse { id: string; at: number; tour?: string; lang: 'en' | 'ar'; answers: FeedbackAnswer[] }
+
 export interface SyncEvent { at: number; level: 'info' | 'warn' | 'error'; text: string }
 
 export interface TourInfo {
@@ -304,6 +354,8 @@ export interface BoardState {
   cars: CarBooking[];
   stock: StockItem[];
   vajbaByDate: Record<string, number>;
+  vajbaLedger: VajbaLedger;   // packets handed out on past days, by kind
+  files: LinkedFile[];
   firstSeen: Record<string, number>;
   sync: SyncState;
   log: SyncEvent[];

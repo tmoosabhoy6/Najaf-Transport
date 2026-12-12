@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { placeName } from '../shared/messages.ts';
 import { capacity, diffMin, dukhuliyaOf, dukhuliyaRate, fleetTypes, flightKey, listPrice, liveTime, specOf } from '../shared/plan.ts';
 import type { FlightStatus, Kind, Leg, VehiclePlan, VehicleType, Wave } from '../shared/types.ts';
+import { packetFor } from '../shared/vajba.ts';
 import type { Board } from './api.ts';
 import type { Derived, EditFn } from './App.tsx';
 import { nameOf, useT } from './i18n.ts';
@@ -163,6 +164,9 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
               {!isPast && w.flights.map((name) => <FlightTag key={name} name={name} f={board.flights[flightKey(name, w.date, w.kind)]} w={w} today={board.today} />)}
               {!w.vehicles.length && <span className="tag">{w.ownTransport ? t.own : t.noSeats}</span>}
               {!w.vajbaOn && <span className="tag quiet"><Icon name="vajba" size={15} /><s>{t.vajba}</s></span>}
+              {w.vajbaOn && w.vajba > 0 && s.vajbaPackets.length > 1 && w.vajbaPacket !== s.vajbaPackets[0].id && (
+                <span className="tag"><Icon name="vajba" size={15} />{nameOf(s.vajbaPackets.find((p) => p.id === w.vajbaPacket), lang)}</span>
+              )}
               {hotelNames.length > 0 && <span className="tag"><Icon name="hotel" size={15} />{hotelNames.slice(0, 2).join(', ')}{hotelNames.length > 2 ? ` +${hotelNames.length - 2}` : ''}</span>}
             </span>
           )}
@@ -192,6 +196,7 @@ function Movement({ w, v, next, isOpen, onToggle, board, derived, legs, siblings
               </label>
               {w.vajbaOn && (
                 <span className="vajba-n">
+                  <PacketPick w={w} board={board} edit={edit} label={t.vPacket} />
                   <Stepper value={w.vajba} max={999} onChange={(n) => edit('wave', w.key, { vajbaCount: n })} label={t.vajbaCount} />
                   {we.vajbaCount != null
                     ? <button className="btn small quiet" onClick={() => edit('wave', w.key, { vajbaCount: null })}>{t.vajbaReset} ({counted})</button>
@@ -543,4 +548,18 @@ function usePhone() {
 /** A local ISO stamp moved by some minutes. */
 function shift(iso: string, min: number) {
   return new Date(Date.parse(iso + ':00Z') + min * 60_000).toISOString().slice(0, 16);
+}
+
+/** Choose the kind of packet a pick-up gives; its movement's kind is kept as "no choice", so changing that default moves it too. */
+export function PacketPick({ w, board, edit, label }: { w: Wave; board: Board; edit: EditFn; label: string }) {
+  const { lang } = useT();
+  const s = board.settings;
+  if (s.vajbaPackets.length < 2) return null;
+  const usual = packetFor(w.kind, {}, s);
+  return (
+    <select className="select packet" value={w.vajbaPacket} aria-label={label}
+      onChange={(e) => edit('wave', w.key, { vajbaPacket: e.target.value === usual ? null : e.target.value })}>
+      {s.vajbaPackets.map((p) => <option key={p.id} value={p.id}>{nameOf(p, lang)}</option>)}
+    </select>
+  );
 }

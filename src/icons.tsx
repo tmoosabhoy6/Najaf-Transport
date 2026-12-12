@@ -42,6 +42,11 @@ const PATHS = {
   trash: <><path d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 10h7.4l.8-10" /></>,
   route: <><circle cx="5.5" cy="14.5" r="2" /><circle cx="14.5" cy="5.5" r="2" /><path d="M7.5 14.5h4.5a2.5 2.5 0 000-5H8a2.5 2.5 0 010-5h4.5" /></>,
   money: <><rect x="2.5" y="5.5" width="15" height="9" rx="1.5" /><circle cx="10" cy="10" r="2" /><path d="M5.5 8v4M14.5 8v4" /></>,
+  star: <path d="M10 3l2.1 4.4 4.8.6-3.5 3.3.9 4.8L10 13.8l-4.3 2.3.9-4.8L3.1 8l4.8-.6z" />,
+  qr: <><rect x="3.5" y="3.5" width="5" height="5" rx="1" /><rect x="11.5" y="3.5" width="5" height="5" rx="1" /><rect x="3.5" y="11.5" width="5" height="5" rx="1" /><path d="M11.5 11.5h2v2h-2zM15 15h1.5v1.5H15zM11.5 15.5v1M15.5 11.5h1" /></>,
+  file: <><path d="M5 2.5h6.5L15.5 6.5v11H5z" /><path d="M11.5 2.5v4h4" /><path d="M7.5 10.5h5M7.5 13.5h5" /></>,
+  link: <><path d="M8.5 11.5l3-3" /><path d="M9.5 6.5l1.3-1.3a3 3 0 014.2 4.2l-1.3 1.3" /><path d="M10.5 13.5l-1.3 1.3a3 3 0 01-4.2-4.2l1.3-1.3" /></>,
+  upload: <><path d="M10 13V4M6 8l4-4 4 4" /><path d="M4 16.5h12" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

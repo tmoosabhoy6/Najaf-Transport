@@ -91,17 +91,44 @@ export async function checkPassword(u: StoredUser, password: string) {
   return diff === 0;
 }
 
+/* ---------------- sign-in by request header ---------------- */
+
+/**
+ * The X-Login-Token value as "user:password". Taken as typed, with or without a word such as "Bearer" before it, and
+ * also base64-encoded the way a "Basic" credential is sent. Null when it is neither.
+ */
+export function parseLoginHeader(value: string | null | undefined): { id: string; password: string; raw: string } | null {
+  let raw = (value ?? '').trim();
+  const word = /^(bearer|token|basic)\s+/i.exec(raw);
+  if (word) raw = raw.slice(word[0].length).trim();
+  if (!raw) return null;
+  if (raw.indexOf(':') < 1 && /^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
+    try {
+      const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
+      const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+      if (decoded.indexOf(':') >= 1) raw = decoded;
+    } catch { /* not base64 */ }
+  }
+  const i = raw.indexOf(':');
+  if (i < 1) return null;
+  return { id: raw.slice(0, i).trim(), password: raw.slice(i + 1).slice(0, 200), raw };
+}
+
 /* ---------------- the vajba login ---------------- */
 
-const VAJBA_WAVE_FIELDS = new Set(['vajba', 'vajbaCount']);
+const VAJBA_WAVE_FIELDS = new Set(['vajba', 'vajbaCount', 'vajbaPacket']);
 
 /**
  * What a vajba-only login may call: read the board (it gets a trimmed copy), change the vajba stock (but not remove items),
- * and switch vajba on or off, or set the packets, on a pick-up. Everything else is refused.
+ * set the packet kinds, switch vajba on or off, set the packets or their kind on a pick-up, and open or add vajba files
+ * (the file handler checks each file is a vajba one). Everything else is refused.
  */
 export function vajbaMay(path: string, method: string, body: any): boolean {
   if (path === 'board' && method === 'GET') return true;
   if (path === 'stock' && method === 'POST') return !body?.remove;
+  if (path === 'vajba-packets' && method === 'POST') return true;
+  if (path === 'files' && method === 'POST') return body?.section === 'vajba' && !body?.remove;
+  if (path.startsWith('files/') && method === 'GET') return true;
   if (path === 'edit' && method === 'POST') {
     return body?.type === 'wave' && Boolean(body.value) && typeof body.value === 'object' && Object.keys(body.value).length > 0
       && Object.keys(body.value).every((k) => VAJBA_WAVE_FIELDS.has(k));

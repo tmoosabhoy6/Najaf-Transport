@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { accountCell, accountColumns, accountsCsv, sheetDate, type AccountRow, type ShownColumn } from '../shared/accounts.ts';
+import type { Me } from '../shared/types.ts';
 import { api, type Board } from './api.ts';
-import type { GoTo, Say } from './App.tsx';
+import type { GoTo, Run, Say } from './App.tsx';
+import { Files } from './Files.tsx';
 import logo from './assets/logo.png';
 import { useT } from './i18n.ts';
 import { Icon, kindIcon } from './icons.tsx';
@@ -9,7 +11,7 @@ import { Band } from './Login.tsx';
 import { addDays, cx, dayParts, fmt } from './util.ts';
 
 /** The accounts sheet for a date range: every vehicle on every pick-up and priced car bookings, ready to print or open in Excel. */
-export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: GoTo }) {
+export function Accounts({ board, say, goTo, run, me }: { board: Board; say: Say; goTo: GoTo; run: Run; me: Me }) {
   const { t, lang } = useT();
   const [from, setFrom] = useState(() => addDays(board.today, -6));
   const [to, setTo] = useState(board.today);
@@ -143,6 +145,7 @@ export function Accounts({ board, say, goTo }: { board: Board; say: Say; goTo: G
           </div>
         )}
       </div>
+      <div style={{ marginTop: 20 }}><Files board={board} section="accounts" run={run} say={say} me={me} /></div>
     </div>
   );
 }

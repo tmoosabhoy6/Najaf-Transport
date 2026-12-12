@@ -29,6 +29,16 @@ vehicles, seats and vajba packets each one needs. In English and Arabic, behind 
   The vehicle kinds (price columns) are added or removed in Settings → Vehicles.
 - **Access** (Settings → Users): Admin, Desk, or Vajba only. A Vajba-only login sees just the Vajba page (stock,
   and packets on each pick-up); the Worker refuses anything else from it.
+- **Vajba packet kinds** (Vajba → Packet kinds): "All four" (every item), "3 items" and "Water only" to start;
+  tick which items each kind holds, rename, add or remove kinds, and choose the usual kind per movement. Each
+  pick-up can then be given another kind. The day total, the stock still needed and the WhatsApp messages count
+  each item by the kind given. Vajba → Excel downloads the pick-ups with a column per item.
+- **Files** (Vajba and Accounts pages): link a file kept online (OneDrive, Google Drive) or upload one, up to
+  15 MB, such as the vajba register, maintenance and Arabaana rounds. A Vajba-only login sees and adds vajba files only.
+- **Feedback** from zaereen: four questions (stars 1 to 5, yes or no, or a few words), each in English and Arabic,
+  set on the Feedback page. Zaereen scan the QR code (print the poster, download the QR or send the link; a QR
+  for one tour marks its answers with the tour) and answer on `/feedback` without signing in. Answers are summed
+  up on the page, go to the Sheet's Feedback tab and download for Excel.
 
 **App:** https://najaf-transport.tmoosabhoy6.workers.dev
 **Sheet:** [Najaf Transport Board](https://docs.google.com/spreadsheets/d/1dVBDs-xS2lF0UOH1OBYjckPN-CvMYtRKi7J_3Bbjeb4/edit)
@@ -58,7 +68,7 @@ vehicles, seats and vajba packets each one needs. In English and Arabic, behind 
 | Zaereen: one row per zair | General / Private / Not going for each movement |
 | Car bookings | every column; a new row typed here becomes a booking |
 | Vajba stock | item, per packet, counted stock and date, received, days to keep; new rows become items |
-| Daily totals, Sync log | none |
+| Feedback: one row per answer, Daily totals, Sync log | none |
 
 Nothing is ever written to NKERP or to MEMS - DB.
 

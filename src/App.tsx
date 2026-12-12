@@ -5,6 +5,7 @@ import { Accounts } from './Accounts.tsx';
 import { api, AuthError, whenSignedOut, type Board } from './api.ts';
 import { BoardTab } from './Board.tsx';
 import { CarsTab } from './Cars.tsx';
+import { FeedbackForm, FeedbackTab } from './Feedback.tsx';
 import { DICTS, LangCtx, useT, type Lang } from './i18n.ts';
 import { Icon, Mark, type IconName } from './icons.tsx';
 import { waveView } from './live.ts';
@@ -17,7 +18,7 @@ import { addDays, ago, cx, dayLong, dayParts } from './util.ts';
 import { VajbaTab } from './Vajba.tsx';
 import { WhatsAppDialog } from './WhatsApp.tsx';
 
-type TabName = 'board' | 'search' | 'zaereen' | 'cars' | 'vajba' | 'accounts' | 'settings';
+type TabName = 'board' | 'search' | 'zaereen' | 'cars' | 'vajba' | 'accounts' | 'feedback' | 'settings';
 export type EditFn = (type: string, key: string, value: unknown, extra?: Record<string, unknown>) => void;
 export type Derived = ReturnType<typeof plan>;
 export type Run = (p: Promise<Board>, done?: string) => Promise<boolean>;
@@ -27,15 +28,18 @@ export type GoTo = (date: string, waveKey?: string) => void;
 
 const TABS: { key: TabName; icon: IconName }[] = [
   { key: 'board', icon: 'board' }, { key: 'search', icon: 'search' }, { key: 'zaereen', icon: 'zaereen' }, { key: 'cars', icon: 'car' },
-  { key: 'vajba', icon: 'vajba' }, { key: 'accounts', icon: 'money' }, { key: 'settings', icon: 'settings' },
+  { key: 'vajba', icon: 'vajba' }, { key: 'accounts', icon: 'money' }, { key: 'feedback', icon: 'star' }, { key: 'settings', icon: 'settings' },
 ];
 const stored = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
   try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : fallback; } catch { return fallback; }
 };
 const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private mode */ } };
 
+/** The zaereen's feedback form: opened from a QR code, without signing in. */
+const PUBLIC_FORM = /^\/feedback\/?$/.test(location.pathname);
+
 export default function App() {
-  const [lang, setLang] = useState<Lang>(() => stored('lang', ['en', 'ar'] as const, 'en'));
+  const [lang, setLang] = useState<Lang>(() => stored('lang', ['en', 'ar'] as const, PUBLIC_FORM && navigator.language?.startsWith('ar') ? 'ar' : 'en'));
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -44,13 +48,14 @@ export default function App() {
     keep('lang', lang);
   }, [lang]);
   useEffect(() => {
+    if (PUBLIC_FORM) return;
     whenSignedOut(() => setMe(null));
     api.session().then(setMe).catch(() => setMe(null));
   }, []);
   const ctx = useMemo(() => ({ lang, t: DICTS[lang], setLang }), [lang]);
   return (
     <LangCtx.Provider value={ctx}>
-      {me === undefined ? <div className="boot" aria-busy="true"><Mark size={56} /></div>
+      {PUBLIC_FORM ? <FeedbackForm /> : me === undefined ? <div className="boot" aria-busy="true"><Mark size={56} /></div>
         : me === null ? <Login onIn={setMe} />
           : <Desk me={me} onOut={() => setMe(null)} />}
     </LangCtx.Provider>
@@ -303,9 +308,10 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
         {tab === 'search' && <SearchTab board={board} goTo={goTo} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'zaereen' && <ZaereenTab board={board} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'cars' && <CarsTab board={board} run={run} say={say} />}
-        {tab === 'vajba' && <VajbaTab board={board} run={run} edit={edit} me={me}
+        {tab === 'vajba' && <VajbaTab board={board} run={run} edit={edit} me={me} say={say}
           derived={vajbaOnly ? { waves: board.waves, vajbaByDate: board.vajbaByDate, seatsByLeg: {}, vehicleOfLeg: {} } : live} />}
-        {tab === 'accounts' && <Accounts board={board} say={say} goTo={goTo} />}
+        {tab === 'accounts' && <Accounts board={board} say={say} goTo={goTo} run={run} me={me} />}
+        {tab === 'feedback' && <FeedbackTab board={board} say={say} />}
         {tab === 'settings' && <SettingsTab board={board} run={run} say={say} me={me} />}
 
         <footer className="foot">

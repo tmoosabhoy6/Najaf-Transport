@@ -232,6 +232,13 @@ today" and a gold "Now" rule divides past from ahead.
 Zaereen is a list with aligned columns (tour, group and leader, zaereen, each movement with its day), one button per
 row. On phones the Vajba and Settings tables reflow into labelled two-column blocks instead of scrolling sideways.
 
+### The feedback form
+The one page anyone can open without signing in (`/feedback`). It reuses the sign-in card: the green head with the
+crest, then one bordered box per question with a round number, big outline stars (gold when chosen), a two-button
+Yes / No segment, or a text box. It opens in Arabic on an Arabic phone, with the language switch above the card,
+and ends on a tick and "Thank you". The printed poster is A4 portrait: title in both languages, a large QR, one line
+in each language and the link under it.
+
 ### Needs you
 A list, not cards: each line is one button with a short mark on the left (drift, "Check", "New", a count) and one
 sentence; pressing it opens the pick-up on the board. Flight changes whose time passed more than 90 minutes ago fold under "earlier today".

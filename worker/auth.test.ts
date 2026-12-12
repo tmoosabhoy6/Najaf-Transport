@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { vajbaMay } from './auth.ts';
+import { parseLoginHeader, vajbaMay } from './auth.ts';
 import { phoneOf } from './nkerp.ts';
 
 test('a vajba login can only work on vajba', () => {
@@ -13,6 +13,12 @@ test('a vajba login can only work on vajba', () => {
   assert.equal(vajbaMay('edit', 'POST', { type: 'wave', key: 'k', value: { count: { bus: 2 } } }), false, 'not the vehicle mix');
   assert.equal(vajbaMay('edit', 'POST', { type: 'wave', key: 'k', value: null }), false);
   assert.equal(vajbaMay('edit', 'POST', { type: 'vehicle', key: 'k', value: { driver: 'x' } }), false);
+  assert.equal(vajbaMay('edit', 'POST', { type: 'wave', key: 'k', value: { vajbaPacket: 'water' } }), true, 'the packet kind of a pick-up');
+  assert.equal(vajbaMay('vajba-packets', 'POST', { packets: [] }), true);
+  assert.equal(vajbaMay('files', 'POST', { section: 'vajba', name: 'Register', url: 'https://x' }), true);
+  assert.equal(vajbaMay('files', 'POST', { section: 'accounts', name: 'Maintenance' }), false, 'not the accounts files');
+  assert.equal(vajbaMay('files', 'POST', { section: 'vajba', id: 'F1', remove: true }), false, 'cannot remove files');
+  assert.equal(vajbaMay('feedback/admin', 'GET', {}), false, 'not the feedback');
   for (const path of ['settings', 'cars', 'account', 'accounts', 'search', 'day', 'people', 'sync', 'users']) {
     assert.equal(vajbaMay(path, 'POST', {}), false, path);
     assert.equal(vajbaMay(path, 'GET', {}), false, path);
@@ -25,4 +31,15 @@ test('zaereen phone numbers are read from NKERP applicants when there', () => {
   assert.equal(phoneOf({ CountryCode: '964', ContactNo: '07801234567' }), '07801234567');
   assert.equal(phoneOf({ IsMobileVerified: 1234567, PhoneNo: '' }), undefined);
   assert.equal(phoneOf({ Name: 'x' }), undefined);
+});
+
+test('the test login header is read as typed, after a word, or base64 like a Basic credential', () => {
+  assert.deepEqual(parseLoginHeader('20340000:secret:with:colons'), { id: '20340000', password: 'secret:with:colons', raw: '20340000:secret:with:colons' });
+  assert.equal(parseLoginHeader('  Bearer 2034:pw ')?.id, '2034');
+  const basic = 'Basic ' + Buffer.from('2034:pässword').toString('base64');
+  assert.deepEqual(parseLoginHeader(basic), { id: '2034', password: 'pässword', raw: '2034:pässword' });
+  assert.equal(parseLoginHeader(Buffer.from('2034:pw').toString('base64'))?.password, 'pw');
+  assert.equal(parseLoginHeader('justapassword'), null);
+  assert.equal(parseLoginHeader(':nouser'), null);
+  assert.equal(parseLoginHeader(''), null);
 });

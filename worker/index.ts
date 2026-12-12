@@ -11,13 +11,15 @@ import {
   diffMin, fleetTypes, flightKey, flightNumber, groupName, legSeats, plan, rekeyTransfers, shortRef, specOf, withTransferTimes, type LegSeats,
 } from '../shared/plan.ts';
 import { searchTours, type Move, type TourDoc } from '../shared/search.ts';
+import { cleanAnswers, cleanForm, tourOf } from '../shared/feedback.ts';
+import { cleanPackets, packetsOf, stockUse } from '../shared/vajba.ts';
 import {
-  ACCOUNT_COLUMNS, DEFAULT_SETTINGS, EMPTY_EDITS, KINDS, ROLES, VEHICLE_ICONS, type BoardState, type CarBooking, type DayRecord, type DayView,
-  type Edits, type FleetSpec, type FlightStatus, type Leg, type Me, type Role, type Settings, type StockItem, type SyncEvent, type SyncState,
-  type TourInfo, type User, type Wave,
+  ACCOUNT_COLUMNS, DEFAULT_SETTINGS, EMPTY_EDITS, FILE_SECTIONS, KINDS, ROLES, VEHICLE_ICONS, type BoardState, type CarBooking, type DayRecord, type DayView,
+  type Edits, type FeedbackForm, type FeedbackResponse, type FileSection, type FleetSpec, type FlightStatus, type Kind, type Leg, type LinkedFile, type Me,
+  type Role, type Settings, type StockItem, type SyncEvent, type SyncState, type TourInfo, type User, type VajbaLedger, type Wave,
 } from '../shared/types.ts';
 import {
-  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, readCookie, seal, SESSION_DAYS, setCookie, unseal,
+  allowed, appLogin, checkPassword, vajbaMay, clearCookie, hashPassword, hashToken, newToken, parseLoginHeader, readCookie, seal, SESSION_DAYS, setCookie, unseal,
   type Session, type StoredLogin, type StoredUser,
 } from './auth.ts';
 import { deskCar, deskDates, deskLegs, mergeLists, strayKinds, waveFor, type DeskAlloc, type DeskExport } from './desk.ts';
@@ -25,7 +27,7 @@ import { checkFlight } from './flights.ts';
 import { Sheets } from './google.ts';
 import { atrafFromDetail, legsFromList, Nkerp, NkerpError, type ListName } from './nkerp.ts';
 import { NJF_RANGES, parseNjf, readNjfByLink, type TourRef } from './njf.ts';
-import { EMPTY_SHEET, ensureLayout, readBack, writeAll, type SheetMemory } from './sheet.ts';
+import { EMPTY_SHEET, ensureLayout, readBack, TABS, writeAll, type SheetMemory } from './sheet.ts';
 // @ts-expect-error: a Text module (wrangler rule), the built web app
 import APP from '../dist/app.html';
 
@@ -97,6 +99,8 @@ export class Transport extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS kv (key TEXT NOT NULL, part INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY (key, part))');
+    // files uploaded to the app, in parts under SQLite's row limit
+    this.sql.exec('CREATE TABLE IF NOT EXISTS blobs (id TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (id, part))');
     this.nkerp = new Nkerp(() => this.cred);
   }
 
@@ -125,10 +129,13 @@ export class Transport extends DurableObject<Env> {
     this.put('log', log.slice(0, 300));
   }
 
+  private stock() { return this.get<StockItem[] | null>('stock', null) ?? SEED_STOCK(today()); }
+
   private settings(): Settings {
     const s = this.get<Partial<Settings>>('settings', {});
     return {
       ...DEFAULT_SETTINGS, ...s, fleet: s.fleet && Object.keys(s.fleet).length ? s.fleet : DEFAULT_SETTINGS.fleet,
+      vajbaPackets: packetsOf(s, this.stock()), vajbaPacketByKind: s.vajbaPacketByKind ?? {},
       whatsapp: { ...DEFAULT_SETTINGS.whatsapp, ...(s.whatsapp ?? {}) },
       transferTimes: s.transferTimes ?? DEFAULT_SETTINGS.transferTimes,
       dukhuliya: s.dukhuliya ?? DEFAULT_SETTINGS.dukhuliya,
@@ -166,12 +173,12 @@ export class Transport extends DurableObject<Env> {
   private headerWhy = new WeakMap<Request, 'format' | 'wait' | 'refused' | 'nkerp'>();
 
   private async headerSession(req: Request): Promise<Session | null> {
-    // the value as typed, without spaces around it or a word such as "Bearer" a secrets form may put first
-    const raw = req.headers.get('x-login-token')?.trim().replace(/^(bearer|token|basic)\s+/i, '');
-    if (!raw) return null;
-    const i = raw.indexOf(':');
-    if (i < 1) { this.headerWhy.set(req, 'format'); return null; }
-    const id = raw.slice(0, i).trim(), password = raw.slice(i + 1).slice(0, 200);
+    // the value as typed, without spaces around it or a word such as "Bearer" a secrets form may put first, or base64 as "Basic" sends it
+    const header = req.headers.get('x-login-token');
+    if (!header?.trim()) return null;
+    const login = parseLoginHeader(header);
+    if (!login) { this.headerWhy.set(req, 'format'); return null; }
+    const { id, password, raw } = login;
     const key = await hashToken(raw);
     const now = Date.now();
     let hit = this.headerLogins.get(key);
@@ -340,8 +347,9 @@ export class Transport extends DurableObject<Env> {
     const sheet = Boolean(this.env.GOOGLE_SERVICE_ACCOUNT_JSON && this.env.SHEET_ID);
     return {
       now: Date.now(), today: t, legs, waves: derived.waves, tours: info, flights: this.get('flights', {}), edits, settings: s,
-      cars: this.get<CarBooking[]>('cars', []), stock: this.get<StockItem[] | null>('stock', null) ?? SEED_STOCK(t),
-      vajbaByDate: { ...ledger, ...derived.vajbaByDate }, firstSeen: this.get('firstSeen', {}),
+      cars: this.get<CarBooking[]>('cars', []), stock: this.stock(),
+      vajbaByDate: { ...ledger, ...derived.vajbaByDate }, vajbaLedger: this.get<VajbaLedger>('vajbaKinds', {}),
+      files: this.get<LinkedFile[]>('files', []), firstSeen: this.get('firstSeen', {}),
       sync: { ...this.get<SyncState>('sync', {}), running: Boolean(this.running), syncUser: this.cred?.id,
         importedAt: this.get<number>('imported', 0) || undefined,
         sheetUrl: sheet ? `https://docs.google.com/spreadsheets/d/${this.env.SHEET_ID}/edit` : undefined },
@@ -785,36 +793,38 @@ export class Transport extends DurableObject<Env> {
     if (failed && failed === tried) throw new Error('flight lookups did not answer');
   }
 
-  /** Packets handed out per day, kept after the day leaves the Board so stock stays right. */
+  /**
+   * Packets handed out per day, kept after the day leaves the Board so stock stays right: the total (vajbaLedger)
+   * and by packet kind (vajbaKinds). Days from before packet kinds have only the total, counted as full packets.
+   */
   private recordVajba() {
     const b = this.board();
     const ledger = this.get<Record<string, number>>('vajbaLedger', {});
+    const kinds = this.get<VajbaLedger>('vajbaKinds', {});
     const nowLocal = localNow();
     const issued: Record<string, number> = {};
-    for (const w of b.waves) if (`${w.date}T${w.time}` <= nowLocal) issued[w.date] = (issued[w.date] || 0) + w.vajba;
+    const byKind: VajbaLedger = {};
+    for (const w of b.waves) {
+      if (`${w.date}T${w.time}` > nowLocal || !w.vajba) continue;
+      issued[w.date] = (issued[w.date] || 0) + w.vajba;
+      const d = (byKind[w.date] ??= {});
+      d[w.vajbaPacket] = (d[w.vajbaPacket] || 0) + w.vajba;
+    }
     let changed = false;
     for (const date of new Set([...Object.keys(issued), today()])) {
-      if (date > today()) continue;
+      if (date > today() || date < addDays(today(), -1)) continue;
       const v = issued[date] || 0;
-      if (ledger[date] !== v && (date >= addDays(today(), -1))) { ledger[date] = v; changed = true; }
+      if (ledger[date] !== v) { ledger[date] = v; changed = true; }
+      if (JSON.stringify(kinds[date] ?? null) !== JSON.stringify(byKind[date] ?? {})) { kinds[date] = byKind[date] ?? {}; changed = true; }
     }
-    if (changed) this.put('vajbaLedger', ledger);
+    if (changed) { this.put('vajbaLedger', ledger); this.put('vajbaKinds', kinds); }
   }
 
   private stockMath(b: BoardState) {
-    const ledger = this.get<Record<string, number>>('vajbaLedger', {});
-    const usedSince: Record<string, number> = {}, neededFor: Record<string, number> = {};
-    const nowLocal = localNow();
-    for (const item of b.stock) {
-      let packets = 0;
-      for (const [d, n] of Object.entries(ledger)) if (d >= item.countedOn) packets += n;
-      usedSince[item.id] = packets * item.perPacket;
-      const until = addDays(b.today, item.reorderDays);
-      let need = 0;
-      for (const w of b.waves) if (`${w.date}T${w.time}` > nowLocal && w.date <= until) need += w.vajba;
-      neededFor[item.id] = need * item.perPacket;
-    }
-    return { usedSince, neededFor };
+    return stockUse({
+      stock: b.stock, kinds: b.settings.vajbaPackets, ledger: this.get<VajbaLedger>('vajbaKinds', {}),
+      totals: this.get<Record<string, number>>('vajbaLedger', {}), waves: b.waves, today: b.today, nowLocal: localNow(),
+    });
   }
 
   private async syncSheet(force: boolean) {
@@ -832,10 +842,16 @@ export class Transport extends DurableObject<Env> {
           this.put('stock', got.stock);
           for (const c of got.changed.slice(0, 20)) this.log('info', c);
         }
+        // a tab added in a later version (Feedback)
+        const missing = TABS.filter((x) => mem.sheetIds?.[x.name] === undefined).map((x) => x.name);
+        if (missing.length) { await ensureLayout(sheets, mem); force = true; this.log('info', `Sheet tab added: ${missing.join(', ')}`); }
       }
       const b = this.board();
       const { usedSince, neededFor } = this.stockMath(b);
-      await writeAll(sheets, mem, { board: b, vehicleOfLeg: b.derived.vehicleOfLeg, seatsByLeg: b.derived.seatsByLeg, usedSince, neededFor }, force);
+      await writeAll(sheets, mem, {
+        board: b, vehicleOfLeg: b.derived.vehicleOfLeg, seatsByLeg: b.derived.seatsByLeg, usedSince, neededFor,
+        feedback: this.get<FeedbackResponse[]>('feedback', []),
+      }, force);
       this.put('sheet', mem);
     });
     this.sheetLock = job.catch(() => undefined);
@@ -913,6 +929,61 @@ export class Transport extends DurableObject<Env> {
     return accountRows(days, b.cars, s, from, to);
   }
 
+  /* ---------- feedback and files ---------- */
+
+  private feedbackForm(): FeedbackForm { return cleanForm(this.get<Partial<FeedbackForm>>('feedbackForm', {})); }
+  private answerHits = new Map<string, { n: number; until: number }>();
+
+  /** A zair sends the feedback form (no sign-in): a few a minute from one phone, and a few hundred an hour in all. */
+  private answer(req: Request, body: Record<string, unknown>) {
+    const form = this.feedbackForm();
+    if (!form.open) return json({ error: 'The form is closed', code: 'closed' }, 403);
+    const now = Date.now();
+    const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+    for (const key of [ip, '*']) {
+      const h = this.answerHits.get(key);
+      const x = h && h.until > now ? h : { n: 0, until: now + (key === '*' ? 3600_000 : 10 * 60_000) };
+      if (x.n >= (key === '*' ? 400 : 8)) return json({ error: 'Too many answers sent. Try again later.', code: 'wait' }, 429);
+      x.n++; this.answerHits.set(key, x);
+    }
+    const answers = cleanAnswers(form, body);
+    if (!answers) return json({ error: 'Answer at least one question', code: 'empty' }, 400);
+    const list = this.get<FeedbackResponse[]>('feedback', []);
+    list.unshift({ id: id('R'), at: now, tour: tourOf(body.tour), lang: body.lang === 'ar' ? 'ar' : 'en', answers });
+    this.put('feedback', list.slice(0, 5000));
+    if (this.sheetClient()) this.ctx.waitUntil(this.syncSheet(false).catch((e) => this.log('error', `Sheet: ${(e as Error).message}`)));
+    return json({ ok: true });
+  }
+
+  /** A file uploaded to the app (the body is the file): kept in parts, up to 15 MB each and 500 MB in all. */
+  private async upload(req: Request, url: URL, me: Me) {
+    const section = url.searchParams.get('section') as FileSection;
+    if (!FILE_SECTIONS.includes(section)) return json({ error: 'Pick where the file belongs' }, 400);
+    if (me.role === 'vajba' && section !== 'vajba') return json({ error: 'This login can only add vajba', code: 'vajba' }, 403);
+    const fileName = txt(url.searchParams.get('file'), 120) || 'file';
+    const name = txt(url.searchParams.get('name'), 80) || fileName.replace(/\.[^.]+$/, '');
+    const MAX = 15 * 1024 * 1024;
+    if (Number(req.headers.get('content-length') || 0) > MAX) return json({ error: 'Files up to 15 MB can be kept here; link bigger ones instead' }, 413);
+    const data = new Uint8Array(await req.arrayBuffer());
+    if (!data.byteLength) return json({ error: 'The file is empty' }, 400);
+    if (data.byteLength > MAX) return json({ error: 'Files up to 15 MB can be kept here; link bigger ones instead' }, 413);
+    const files = this.get<LinkedFile[]>('files', []);
+    if (files.reduce((a, f) => a + (f.size ?? 0), 0) + data.byteLength > 500 * 1024 * 1024) return json({ error: 'The app keeps 500 MB of files; remove some first' }, 413);
+    const f: LinkedFile = clean({ id: id('F'), section, name, fileName, size: data.byteLength, type: txt(req.headers.get('content-type'), 120) || undefined,
+      note: txt(url.searchParams.get('note'), 200) || undefined, by: me.name, at: Date.now() }) as LinkedFile;
+    const PART = 1_000_000;
+    this.ctx.storage.transactionSync(() => {
+      for (let i = 0; i * PART < data.byteLength; i++) this.sql.exec('INSERT INTO blobs (id, part, data) VALUES (?, ?, ?)', f.id, i, data.slice(i * PART, (i + 1) * PART).buffer);
+    });
+    files.push(f);
+    this.put('files', files);
+    this.log('info', `${me.name} uploaded the file ${name}`);
+    const b = this.board(me);
+    const { usedSince, neededFor } = this.stockMath(b);
+    const { derived, ...rest } = b;
+    return json(me.role === 'vajba' ? vajbaOnly({ ...rest, usedSince, neededFor }) : { ...rest, usedSince, neededFor });
+  }
+
   /* ---------- API ---------- */
 
   async fetch(req: Request): Promise<Response> {
@@ -924,6 +995,13 @@ export class Transport extends DurableObject<Env> {
       if (token) { const s = this.get<Record<string, Session>>('sessions', {}); delete s[await hashToken(token)]; this.put('sessions', s); }
       return json({ ok: true }, 200, { 'Set-Cookie': clearCookie() });
     }
+    // the zaereen's feedback form opens from a QR code, without signing in
+    if (path === 'feedback/form' && req.method === 'GET') {
+      const f = this.feedbackForm();
+      return json({ title: f.title, titleAr: f.titleAr, open: f.open, questions: f.questions });
+    }
+    if (path === 'feedback/answer' && req.method === 'POST') return this.answer(req, await req.json().catch(() => ({})) as Record<string, unknown>);
+
     const session = await this.session(req);
     if (!session) {
       const why = this.headerWhy.get(req);
@@ -932,6 +1010,7 @@ export class Transport extends DurableObject<Env> {
     const me: Me = { user: session.user, name: session.name, admin: session.admin, role: session.role ?? (session.admin ? 'admin' : 'desk') };
     if (path === 'session') return json(me);
 
+    if (path === 'files/upload' && req.method === 'POST') return this.upload(req, url, me);
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) as any : {};
     // A vajba login sees the vajba stock and each pick-up's vajba packets, and can change only those.
     if (me.role === 'vajba' && !vajbaMay(path, req.method, body)) return json({ error: 'This login can only add vajba', code: 'vajba' }, 403);
@@ -1063,9 +1142,69 @@ export class Transport extends DurableObject<Env> {
     if (path === 'settings' && req.method === 'POST') {
       const next = cleanSettings({ ...this.settings(), ...body });
       if (typeof next === 'string') return json({ error: next }, 400);
-      this.put('settings', next);
+      // the packet kinds are set on the Vajba page (vajba-packets), never from a Settings page that may hold an older copy
+      const kept = this.get<Partial<Settings>>('settings', {});
+      this.put('settings', { ...next, vajbaPackets: kept.vajbaPackets ?? [], vajbaPacketByKind: kept.vajbaPacketByKind ?? {} });
       after();
       return reply();
+    }
+    if (path === 'vajba-packets' && req.method === 'POST') {
+      const s = this.settings();
+      const packets = body.packets !== undefined ? cleanPackets(body.packets, this.stock()) : s.vajbaPackets;
+      if (!packets.length) return json({ error: 'Keep at least one kind of packet' }, 400);
+      const want = (body.byKind && typeof body.byKind === 'object' ? body.byKind : s.vajbaPacketByKind) as Record<string, unknown>;
+      const byKind = Object.fromEntries(Object.entries(want).filter(([k, v]) => KINDS.includes(k as Kind) && packets.some((p) => p.id === v)));
+      this.put('settings', { ...this.get<Partial<Settings>>('settings', {}), vajbaPackets: packets, vajbaPacketByKind: byKind });
+      after();
+      return reply();
+    }
+    if (path === 'files' && req.method === 'POST') {
+      const files = this.get<LinkedFile[]>('files', []);
+      const i = body.id ? files.findIndex((f) => f.id === body.id) : -1;
+      if (body.id && i < 0) return json({ error: 'File not found' }, 404);
+      if (i >= 0 && me.role === 'vajba' && files[i].section !== 'vajba') return json({ error: 'This login can only add vajba', code: 'vajba' }, 403);
+      if (body.remove) {
+        const [f] = files.splice(i, 1);
+        if (f.fileName) this.sql.exec('DELETE FROM blobs WHERE id = ?', f.id);
+        this.log('info', `${me.name} removed the file ${f.name}`);
+      } else {
+        const name = txt(body.name, 80), link = txt(body.url, 1000), note = txt(body.note, 200);
+        if (link && !/^https?:\/\/\S+$/i.test(link)) return json({ error: 'A link starts with https://' }, 400);
+        if (i >= 0) files[i] = clean({ ...files[i], name: name || files[i].name, note: note || undefined, ...(files[i].fileName ? {} : { url: link || files[i].url }) });
+        else {
+          if (!FILE_SECTIONS.includes(body.section)) return json({ error: 'Pick where the file belongs' }, 400);
+          if (!name || !link) return json({ error: 'Give the file a name and its link' }, 400);
+          files.push(clean({ id: id('F'), section: body.section as FileSection, name, url: link, note: note || undefined, by: me.name, at: Date.now() }) as LinkedFile);
+          this.log('info', `${me.name} linked the file ${name}`);
+        }
+      }
+      this.put('files', files);
+      return reply();
+    }
+    if (path.startsWith('files/') && req.method === 'GET') {
+      const f = this.get<LinkedFile[]>('files', []).find((x) => x.id === path.slice(6));
+      if (!f?.fileName) return json({ error: 'File not found' }, 404);
+      if (me.role === 'vajba' && f.section !== 'vajba') return json({ error: 'This login can only add vajba', code: 'vajba' }, 403);
+      const parts = this.sql.exec<{ data: ArrayBuffer }>('SELECT data FROM blobs WHERE id = ? ORDER BY part', f.id).toArray();
+      const out = new Uint8Array(parts.reduce((a, p) => a + p.data.byteLength, 0));
+      let at = 0;
+      for (const p of parts) { out.set(new Uint8Array(p.data), at); at += p.data.byteLength; }
+      return new Response(out, { headers: {
+        'Content-Type': f.type || 'application/octet-stream', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': `attachment; filename="${f.fileName.replace(/[^\w.-]+/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.fileName)}`,
+      } });
+    }
+    if (path === 'feedback/admin') {
+      if (req.method === 'POST') {
+        if (body.form) {
+          const form = cleanForm(body.form);
+          this.put('feedbackForm', form);
+          this.log('info', `${me.name} changed the feedback form`);
+        }
+        if (typeof body.remove === 'string') this.put('feedback', this.get<FeedbackResponse[]>('feedback', []).filter((r) => r.id !== body.remove));
+        after();
+      }
+      return json({ form: this.feedbackForm(), responses: this.get<FeedbackResponse[]>('feedback', []) });
     }
     if (path === 'users') {
       if (!me.admin) return json({ error: 'Only an admin can change who signs in' }, 403);
@@ -1112,8 +1251,8 @@ function vajbaOnly<T extends BoardState>(b: T): T {
   const s = b.settings;
   return {
     ...b,
-    legs: [], tours: {}, flights: {}, cars: [], log: [], firstSeen: {}, history: [],
-    edits: { ...EMPTY_EDITS, waves: Object.fromEntries(Object.entries(b.edits.waves).map(([k, w]) => [k, { vajba: w.vajba, vajbaCount: w.vajbaCount }])) },
+    legs: [], tours: {}, flights: {}, cars: [], log: [], firstSeen: {}, history: [], files: b.files.filter((f) => f.section === 'vajba'),
+    edits: { ...EMPTY_EDITS, waves: Object.fromEntries(Object.entries(b.edits.waves).map(([k, w]) => [k, { vajba: w.vajba, vajbaCount: w.vajbaCount, vajbaPacket: w.vajbaPacket }])) },
     settings: { ...s, routes: [], hotels: [], drivers: [], contacts: [], dukhuliya: [] },
     waves: b.waves.map((w) => ({ ...w, vehicles: w.vehicles.map((v) => ({ key: v.key, n: v.n, type: v.type, seats: v.seats, allotted: v.allotted,
       seated: v.seated, vajba: v.vajba, loads: [], manual: v.manual })) })),
@@ -1170,6 +1309,7 @@ function cleanSettings(s: Settings): Settings | string {
     fleet, routes,
     waveMinutes: Math.round(num(s.waveMinutes, 0, 240)),
     vajbaKinds: (s.vajbaKinds ?? []).filter((k) => KINDS.includes(k)),
+    vajbaPackets: s.vajbaPackets ?? [], vajbaPacketByKind: s.vajbaPacketByKind ?? {},
     staffPerVehicle: Math.round(num(s.staffPerVehicle, 0, 10)),
     infantsTakeSeat: Boolean(s.infantsTakeSeat),
     pickupLead: Object.fromEntries(Object.entries(s.pickupLead ?? {}).map(([k, v]) => [k, Math.round(num(v, 0, 1440))])),
