@@ -11,7 +11,7 @@ export type { Lang };
 const en = {
   app: 'Najaf Transport',
   society: 'Faiz-e-Husaini Society',
-  tabs: { board: 'Board', search: 'Search', zaereen: 'Zaereen', cars: 'Cars', vajba: 'Vajba', accounts: 'Accounts', feedback: 'Feedback', settings: 'Settings' },
+  tabs: { board: 'Board', search: 'Search', zaereen: 'Zaereen', barnamaj: 'Barnamaj', cars: 'Cars', vajba: 'Vajba', accounts: 'Accounts', feedback: 'Feedback', settings: 'Settings' },
   kind: { arrival: 'Arrival', departure: 'Departure', toKarbala: 'To Karbala', fromKarbala: 'From Karbala', atraf1: 'Atraf 1', atraf2: 'Atraf 2' } as Record<Kind, string>,
   kinds: { arrival: 'Arrivals', departure: 'Departures', toKarbala: 'To Karbala', fromKarbala: 'From Karbala', atraf1: 'Atraf 1', atraf2: 'Atraf 2' } as Record<Kind, string>,
   filters: { arrivals: 'Arrivals', departures: 'Departures', karbala: 'Karbala', atraf: 'Atraf', everything: 'Everything' },
@@ -188,6 +188,19 @@ const en = {
   pfThanksSub: 'They help us serve the zaereen better.', pfClosed: 'This form is not taking answers right now.', pfNeedOne: 'Answer at least one question.',
   pfError: 'Could not send. Check the connection and try again.', pfWait: 'Too many answers from this phone. Try again later.',
   pfStars: (n: number) => `${n} of 5`, pfTypeHere: 'Type here…', pfAnother: 'Send another answer', pfLoading: 'Opening the form…',
+  // departure barnamaj
+  bTitle: 'Departure barnamaj',
+  bHelp: 'One picture for every zaereen leaving on a day: each flight, its transport, when it leaves Najaf and the groups on it, with your notices under it. It follows the board; change the wording where you need to.',
+  bDay: 'Departures on', bLang: 'Picture in', bFlights: 'Flights', bNoFlights: 'No departures with transport on this day.',
+  bTransport: 'Transport', bTime: 'Time', bShow: 'In the picture', bPlanned: (s: string) => `Planned: ${s}`, bUsePlanned: 'Use this',
+  bNotPlanned: 'No vehicles yet', bPax: (n: number) => `${n} pax`,
+  bNotices: 'Notices for everyone', bNoticesHelp: 'Bag tags, a meeting, anything every zaereen should read. They go under the flights.',
+  bAddNotice: 'Add notice', bNoticeTitle: 'Heading', bNoticeTitlePh: 'For all zaereen', bNoticeText: 'Notice',
+  bNoticeTextPh: 'Please collect your bag tags from the transport office.', bNoticeTime: 'Time (optional)', bNoticeTimePh: '1:00 PM – 2:00 PM',
+  bPicture: 'The picture', bShare: 'Send on WhatsApp', bCopyPic: 'Copy picture', bDownload: 'Download', bCopyText: 'Copy as text',
+  bPicCopied: 'Picture copied: paste it in WhatsApp', bTextCopied: 'Text copied', bMaking: 'Drawing the picture…',
+  bSendHelp: 'On a phone, "Send on WhatsApp" opens WhatsApp with the picture: choose the zaereen groups or a broadcast list. On a laptop, copy the picture and paste it into WhatsApp Web, or download it.',
+  bEmpty: 'Nothing to put in the picture yet: no departures on this day and no notices.', bSaved: 'Saved',
 };
 
 export type Dict = typeof en;
@@ -195,7 +208,7 @@ export type Dict = typeof en;
 const ar: Dict = {
   app: 'نقل النجف',
   society: 'جمعية فيض حسيني',
-  tabs: { board: 'اللوحة', search: 'بحث', zaereen: 'الزائرون', cars: 'السيارات', vajba: 'الوجبات', accounts: 'الحسابات', feedback: 'الآراء', settings: 'الإعدادات' },
+  tabs: { board: 'اللوحة', search: 'بحث', zaereen: 'الزائرون', barnamaj: 'البرنامج', cars: 'السيارات', vajba: 'الوجبات', accounts: 'الحسابات', feedback: 'الآراء', settings: 'الإعدادات' },
   kind: { arrival: 'وصول', departure: 'مغادرة', toKarbala: 'إلى كربلاء', fromKarbala: 'من كربلاء', atraf1: 'الأطراف 1', atraf2: 'الأطراف 2' },
   kinds: { arrival: 'الوصول', departure: 'المغادرة', toKarbala: 'إلى كربلاء', fromKarbala: 'من كربلاء', atraf1: 'الأطراف 1', atraf2: 'الأطراف 2' },
   filters: { arrivals: 'الوصول', departures: 'المغادرة', karbala: 'كربلاء', atraf: 'الأطراف', everything: 'الكل' },
@@ -351,6 +364,18 @@ const ar: Dict = {
   pfThanksSub: 'تساعدنا على خدمة الزائرين بشكل أفضل.', pfClosed: 'هذا النموذج لا يستقبل إجابات الآن.', pfNeedOne: 'أجب على سؤال واحد على الأقل.',
   pfError: 'تعذر الإرسال. تحقق من الاتصال وحاول مرة أخرى.', pfWait: 'إجابات كثيرة من هذا الهاتف. حاول لاحقاً.',
   pfStars: (n) => `${n} من 5`, pfTypeHere: 'اكتب هنا…', pfAnother: 'إرسال إجابة أخرى', pfLoading: 'جارٍ فتح النموذج…',
+  bTitle: 'برنامج المغادرة',
+  bHelp: 'صورة واحدة لكل الزائرين المغادرين في يوم: كل رحلة ونقلها ووقت الخروج من النجف والمجموعات عليها، مع تنبيهاتكم تحتها. تتبع اللوحة؛ غيّر الكلمات حيث تحتاج.',
+  bDay: 'المغادرة يوم', bLang: 'لغة الصورة', bFlights: 'الرحلات', bNoFlights: 'لا توجد مغادرات بنقل في هذا اليوم.',
+  bTransport: 'النقل', bTime: 'الوقت', bShow: 'في الصورة', bPlanned: (s) => `المخطط: ${s}`, bUsePlanned: 'استخدمه',
+  bNotPlanned: 'لا مركبات بعد', bPax: (n) => `${n} زائر`,
+  bNotices: 'تنبيهات للجميع', bNoticesHelp: 'بطاقات الحقائب، اجتماع، أي شيء يجب أن يقرأه كل زائر. تظهر تحت الرحلات.',
+  bAddNotice: 'إضافة تنبيه', bNoticeTitle: 'العنوان', bNoticeTitlePh: 'لجميع الزائرين', bNoticeText: 'التنبيه',
+  bNoticeTextPh: 'يرجى استلام بطاقات الحقائب من مكتب النقل.', bNoticeTime: 'الوقت (اختياري)', bNoticeTimePh: '1:00 م – 2:00 م',
+  bPicture: 'الصورة', bShare: 'إرسال بالواتساب', bCopyPic: 'نسخ الصورة', bDownload: 'تنزيل', bCopyText: 'نسخ كنص',
+  bPicCopied: 'تم نسخ الصورة: الصقها في واتساب', bTextCopied: 'تم نسخ النص', bMaking: 'جارٍ رسم الصورة…',
+  bSendHelp: 'على الهاتف، «إرسال بالواتساب» يفتح واتساب مع الصورة: اختر مجموعات الزائرين أو قائمة بث. على الحاسوب، انسخ الصورة والصقها في واتساب ويب، أو نزّلها.',
+  bEmpty: 'لا شيء للصورة بعد: لا مغادرات في هذا اليوم ولا تنبيهات.', bSaved: 'تم الحفظ',
 };
 
 export const DICTS: Record<Lang, Dict> = { en, ar };

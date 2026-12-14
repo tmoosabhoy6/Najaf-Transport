@@ -239,6 +239,14 @@ Yes / No segment, or a text box. It opens in Arabic on an Arabic phone, with the
 and ends on a tick and "Thank you". The printed poster is A4 portrait: title in both languages, a large QR, one line
 in each language and the link under it.
 
+### The departure barnamaj picture
+A 1080px-wide PNG drawn on a canvas for WhatsApp, made to be read by zaereen on a phone: the green masthead with the
+crest, "Transport Barnamaj", "Najaf al-Ashraf" and the day on a gold pill, the dark arabesque band, then one white card per
+flight (flight number large on a `sky-2` head with the airport at the end; Transport; Time on a gold pill; a hairline; each
+group with its pax in desk green), the notices as the same cards, and the light band with the desk's name at the foot.
+In this picture gold marks the time to be ready, the one thing a zaereen must not miss (the picture's own rule, outside
+the board). Arabic pictures run right to left; a line typed in English keeps its own order.
+
 ### Needs you
 A list, not cards: each line is one button with a short mark on the left (drift, "Check", "New", a count) and one
 sentence; pressing it opens the pick-up on the board. Flight changes whose time passed more than 90 minutes ago fold under "earlier today".

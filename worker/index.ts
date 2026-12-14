@@ -7,6 +7,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { accountRows, type AccountDay } from '../shared/accounts.ts';
+import { cleanBarnamajDay } from '../shared/barnamaj.ts';
 import {
   diffMin, fleetTypes, flightKey, flightNumber, groupName, legSeats, plan, rekeyTransfers, shortRef, specOf, withTransferTimes, type LegSeats,
 } from '../shared/plan.ts';
@@ -1114,6 +1115,16 @@ export class Transport extends DurableObject<Env> {
       else if (type === 'tourPhone') {
         const phone = txt(v, 30);
         if (phone) e.tourPhones[key] = phone; else delete e.tourPhones[key];
+      }
+      else if (type === 'barnamaj') {
+        // key: the departure date; value: the whole day as typed (null clears it). Days over two weeks old are dropped.
+        if (!isDate(key)) return json({ error: 'Bad date' }, 400);
+        const b = e.barnamaj ?? {};
+        const day = cleanBarnamajDay(v);
+        if (day) b[key] = day; else delete b[key];
+        const keepFrom = new Date(Date.parse(today() + 'T00:00:00Z') - 14 * 86_400_000).toISOString().slice(0, 10);
+        for (const d of Object.keys(b)) if (d < keepFrom) delete b[d];
+        e.barnamaj = b;
       }
       else if (type === 'hotel') {
         // key: one tour (3556) or several, comma separated (every tour on a pick-up)

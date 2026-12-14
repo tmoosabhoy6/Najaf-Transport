@@ -239,7 +239,13 @@ export interface Edits {
   vehicles: Record<string, VehicleEdit>;                   // vehicle key -> edit
   hotels: Record<string, string>;                          // tour short (3556) -> hotel id
   tourPhones: Record<string, string>;                      // tour short -> WhatsApp number of its leader or group
+  barnamaj?: Record<string, BarnamajDay>;                  // departure date -> what the desk typed on its barnamaj
 }
+
+/** The day's departure barnamaj for the zaereen: the desk's own wording per flight, and notices for everyone. */
+export interface BarnamajCardEdit { transport?: string; time?: string; hide?: boolean }
+export interface BarnamajNotice { id: string; title: string; text: string; time?: string }
+export interface BarnamajDay { cards?: Record<string, BarnamajCardEdit>; notices?: BarnamajNotice[] }
 export const EMPTY_EDITS: Edits = { legs: {}, people: {}, pins: {}, waves: {}, vehicles: {}, hotels: {}, tourPhones: {} };
 
 export interface CarBooking {

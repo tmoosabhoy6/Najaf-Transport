@@ -6,7 +6,7 @@ import { useT } from './i18n.ts';
 import { Icon } from './icons.tsx';
 
 /** One tile of the desk's arabesque scroll, as an SVG string (ink on ground). */
-function tile(ink: string, ground: string) {
+export function tile(ink: string, ground: string) {
   return `<svg xmlns='http://www.w3.org/2000/svg' width='72' height='28' viewBox='0 0 72 28'>`
     + `<rect width='72' height='28' fill='${ground}'/><rect width='72' height='3.4' fill='${ink}'/><rect y='24.6' width='72' height='3.4' fill='${ink}'/>`
     + `<g fill='none' stroke='${ink}' stroke-linecap='round'><path d='M0 14 C 9 3.5, 27 3.5, 36 14 S 63 24.5, 72 14' stroke-width='3'/>`

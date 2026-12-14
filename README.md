@@ -25,6 +25,11 @@ vehicles, seats and vajba packets each one needs. In English and Arabic, behind 
   added on departures only, per vehicle (a tick on each vehicle switches it off), and has its own accounts column.
 - **Zaereen list**: WhatsApp → Message for "Zaereen" → pick a tour. It sends the tour its pick-up time, flight,
   vehicles and names (and who is not travelling) to the tour's WhatsApp number, the leader, or a group chosen in WhatsApp.
+- **Departure barnamaj** (Barnamaj page): one picture for every zaereen leaving on a day, built from the board: a card per
+  flight with its airport, transport, the time the vehicles leave Najaf ("10:00 PM tonight") and the groups with their pax,
+  then the desk's notices (bag tags and the like, with a time). Reword the transport or time of a flight, leave one out, add up
+  to six notices; it is kept for the day and shared by the desk. English or Arabic. "Send on WhatsApp" (phones) opens WhatsApp
+  with the picture to choose the zaereen groups or a broadcast list; on a laptop copy or download it. "Copy as text" gives the same as a message.
 - **Columns** (Settings → Columns): show or hide the accounts sheet's columns, and add your own, typed per line.
   The vehicle kinds (price columns) are added or removed in Settings → Vehicles.
 - **Access** (Settings → Users): Admin, Desk, or Vajba only. A Vajba-only login sees just the Vajba page (stock,

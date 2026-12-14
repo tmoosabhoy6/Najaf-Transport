@@ -3,6 +3,7 @@ import { plan } from '../shared/plan.ts';
 import type { DayView, Edits, Kind, Me, Wave } from '../shared/types.ts';
 import { Accounts } from './Accounts.tsx';
 import { api, AuthError, whenSignedOut, type Board } from './api.ts';
+import { BarnamajTab } from './Barnamaj.tsx';
 import { BoardTab } from './Board.tsx';
 import { CarsTab } from './Cars.tsx';
 import { FeedbackForm, FeedbackTab } from './Feedback.tsx';
@@ -18,7 +19,7 @@ import { addDays, ago, cx, dayLong, dayParts } from './util.ts';
 import { VajbaTab } from './Vajba.tsx';
 import { WhatsAppDialog } from './WhatsApp.tsx';
 
-type TabName = 'board' | 'search' | 'zaereen' | 'cars' | 'vajba' | 'accounts' | 'feedback' | 'settings';
+type TabName = 'board' | 'search' | 'zaereen' | 'barnamaj' | 'cars' | 'vajba' | 'accounts' | 'feedback' | 'settings';
 export type EditFn = (type: string, key: string, value: unknown, extra?: Record<string, unknown>) => void;
 export type Derived = ReturnType<typeof plan>;
 export type Run = (p: Promise<Board>, done?: string) => Promise<boolean>;
@@ -27,7 +28,7 @@ export type Say = (text: string, isError?: boolean) => void;
 export type GoTo = (date: string, waveKey?: string) => void;
 
 const TABS: { key: TabName; icon: IconName }[] = [
-  { key: 'board', icon: 'board' }, { key: 'search', icon: 'search' }, { key: 'zaereen', icon: 'zaereen' }, { key: 'cars', icon: 'car' },
+  { key: 'board', icon: 'board' }, { key: 'search', icon: 'search' }, { key: 'zaereen', icon: 'zaereen' }, { key: 'barnamaj', icon: 'departure' }, { key: 'cars', icon: 'car' },
   { key: 'vajba', icon: 'vajba' }, { key: 'accounts', icon: 'money' }, { key: 'feedback', icon: 'star' }, { key: 'settings', icon: 'settings' },
 ];
 const stored = <T extends string>(key: string, ok: readonly T[], fallback: T): T => {
@@ -307,6 +308,7 @@ function Desk({ me, onOut }: { me: Me; onOut: () => void }) {
             onWhatsApp={(date, wave) => setWa({ date, wave })} />}
         {tab === 'search' && <SearchTab board={board} goTo={goTo} openTour={(tourId) => setDrawer({ tourId })} />}
         {tab === 'zaereen' && <ZaereenTab board={board} openTour={(tourId) => setDrawer({ tourId })} />}
+        {tab === 'barnamaj' && <BarnamajTab board={board} derived={live} edit={edit} say={say} />}
         {tab === 'cars' && <CarsTab board={board} run={run} say={say} />}
         {tab === 'vajba' && <VajbaTab board={board} run={run} edit={edit} me={me} say={say}
           derived={vajbaOnly ? { waves: board.waves, vajbaByDate: board.vajbaByDate, seatsByLeg: {}, vehicleOfLeg: {} } : live} />}
@@ -389,6 +391,7 @@ function applyEdit(e: Edits, type: string, key: string, value: any, extra: Recor
     }
   }
   if (type === 'hotel') for (const s of key.split(',')) { if (value) next.hotels[s] = value; else delete next.hotels[s]; }
+  if (type === 'barnamaj') { next.barnamaj = { ...next.barnamaj }; if (value) next.barnamaj[key] = value; else delete next.barnamaj[key]; }
   if (type === 'tourPhone') { next.tourPhones ??= {}; if (value) next.tourPhones[key] = value; else delete next.tourPhones[key]; }
   if (type === 'reset-wave') {
     delete next.waves[key];

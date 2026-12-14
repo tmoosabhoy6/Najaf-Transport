@@ -1030,6 +1030,8 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
   .tabbar button > span:not(.count) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tabbar { padding-inline: 2px; }
   .tabbar:has(> button:nth-child(8)) button { font-size: 9.75px; letter-spacing: -0.02em; }
+  .tabbar:has(> button:nth-child(9)) { grid-auto-columns: auto; }
+  .tabbar:has(> button:nth-child(9)) button { font-size: 9.25px; letter-spacing: -0.03em; }
   .tabbar button[aria-current='page'] { color: var(--sky-ink); background: rgba(241, 247, 243, 0.1); }
   .tabbar .count { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; font-size: 11px; background: var(--sky-ink); color: var(--sky); }
   .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
@@ -1278,7 +1280,42 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
   .fb-poster-link { font-size: 11pt; color: #44554b; }
 }
 
-/* Eight tabs on the narrowest phones. */
+/* Eight or nine tabs on the narrowest phones. */
 @media (max-width: 359px) {
   .tabbar:has(> button:nth-child(8)) button { font-size: 9px; }
+  .tabbar:has(> button:nth-child(9)) button { font-size: 8.5px; }
+}
+
+/* ---------- departure barnamaj ---------- */
+.barnamaj { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 20px; align-items: start; }
+.b-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 18px; align-items: end; }
+.b-cards { list-style: none; margin: 0; padding: 0; }
+.b-card { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+.b-card.off { background: var(--surface-2); }
+.b-card.off .b-card-head b, .b-card.off .b-card-groups { opacity: 0.55; }
+.b-card-head { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+.b-card-head b { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+.b-card-head > span { color: var(--ink-2); font-weight: 600; }
+.b-show { margin-inline-start: auto; min-height: 36px; align-self: center; }
+.b-card-groups { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 2px 0 10px; color: var(--ink-2); font-size: 14px; }
+.b-card-groups b { color: var(--ink); }
+.b-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; }
+.b-fields .cell, .b-notice .cell { min-height: 38px; font-size: 15px; font-weight: 400; color: var(--ink); background: var(--cell); border-color: var(--cell-line); border-radius: 8px; }
+.b-notice textarea.cell { padding: 8px 9px; resize: vertical; line-height: 1.4; }
+.b-planned { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.b-notices { display: grid; gap: 14px; }
+.b-notice { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.b-notice-foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.b-preview { position: sticky; top: 16px; }
+.b-frame { margin: 12px 0 14px; border-radius: 12px; overflow: auto; max-height: min(72vh, 900px); border: 1px solid var(--line); background: var(--ground); }
+.b-frame img { display: block; width: 100%; height: auto; }
+.b-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+@media (max-width: 1000px) {
+  .barnamaj { grid-template-columns: minmax(0, 1fr); }
+  .b-preview { position: static; }
+  .b-frame { max-height: none; }
+}
+@media (max-width: 720px) {
+  .b-fields, .b-controls { grid-template-columns: minmax(0, 1fr); }
+  .b-actions .btn { flex: 1 1 auto; min-height: 44px; }
 }
