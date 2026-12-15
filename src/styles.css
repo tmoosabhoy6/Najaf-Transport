@@ -115,10 +115,11 @@ main:focus { outline: 0; }
 .mark-svg { flex: none; display: block; }
 .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 .masthead { --mark-bg: var(--sky-2); }
-.nav { display: flex; align-self: stretch; gap: 2px; margin-inline-end: auto; min-width: 0; }
+.nav { display: flex; align-self: stretch; gap: 2px; margin-inline-end: auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
 .nav button {
   position: relative; border: 0; background: none; color: var(--sky-ink-2); font-weight: 600; font-size: 15px; padding: 0 13px;
-  display: inline-flex; align-items: center; gap: 7px; transition: color 0.15s;
+  flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; transition: color 0.15s;
 }
 .nav button:hover { color: var(--sky-ink); }
 .nav button[aria-current='page'] { color: var(--sky-ink); }
@@ -996,19 +997,29 @@ table.prices td .box.wide { display: block; margin: 3px 0; }
   .pw-set { grid-column: 2 / -1; }
 }
 /* the header steps down as the width shrinks: words first, then the brand line, never a control */
+/* nine tabs fill the bar even at full width: the sync status is its dot (words in its tooltip), the name is in the menu */
+.masthead .pulse span, .masthead .who { display: none; }
+.sync .menu > .btn { padding: 0; width: 40px; }
+.nav button { padding: 0 11px; }
+.nav button[aria-current='page']::after { left: 11px; right: 11px; }
 @media (max-width: 1400px) {
-  .pulse span, .who { display: none; }
-  .sync .menu > .btn { padding: 0; width: 40px; }
-}
-@media (max-width: 1240px) {
   .sync .btn span { display: none; }
   .sync .btn { padding: 0; width: 40px; min-height: 40px; }
   .bar { gap: 14px; }
   .brand h1 small { display: none; }
 }
-@media (max-width: 1060px) {
+@media (max-width: 1200px) {
   .brand h1 { display: none; }
   .nav button { padding: 0 9px; font-size: 14.5px; }
+}
+/* tablets: the tabs take a row of their own under the brand and the buttons */
+@media (max-width: 940px) {
+  .bar { flex-wrap: wrap; row-gap: 0; }
+  .brand { margin-inline-end: auto; }
+  .brand h1 { display: grid; }
+  .nav { order: 3; flex-basis: 100%; min-height: 44px; margin-inline-end: 0; }
+  .nav button { padding: 0 7px; font-size: 14px; }
+  .nav button[aria-current='page']::after { left: 7px; right: 7px; }
 }
 @media (max-width: 860px) {
   .pulse span { display: none; }
