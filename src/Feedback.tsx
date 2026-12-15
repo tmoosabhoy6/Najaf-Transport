@@ -228,7 +228,7 @@ function Row({ r, form, onRemove }: { r: FeedbackResponse; form: FeedbackForm; o
   );
 }
 
-/** The four questions, in English and Arabic, and how each is answered. */
+/** The six questions, in English and Arabic, and how each is answered. */
 function Questions({ form, onSaved, say }: { form: FeedbackForm; onSaved: (d: FeedbackAdmin) => void; say: Say }) {
   const { t } = useT();
   const [f, setF] = useState(form);

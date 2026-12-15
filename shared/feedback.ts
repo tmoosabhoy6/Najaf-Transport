@@ -1,5 +1,5 @@
 /**
- * The zaereen's feedback form: four questions the desk sets (rating 1–5, yes / no, or a few words), opened from a QR code
+ * The zaereen's feedback form: six questions the desk sets (rating 1–5, yes / no, or a few words), opened from a QR code
  * without signing in. Answers are kept with each question as it was asked, so changing the questions later keeps old answers readable.
  */
 import {
@@ -8,7 +8,7 @@ import {
 
 const txt = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
-/** The form as the desk typed it, made safe: always four questions, each with text and a known type. */
+/** The form as the desk typed it, made safe: always six questions (a form kept with fewer gets the new ones from the defaults), each with text and a known type. */
 export function cleanForm(f: Partial<FeedbackForm> | undefined): FeedbackForm {
   const qs: FeedbackQuestion[] = [];
   for (let i = 0; i < FEEDBACK_QUESTIONS; i++) {

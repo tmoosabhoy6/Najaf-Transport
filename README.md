@@ -40,7 +40,7 @@ vehicles, seats and vajba packets each one needs. In English and Arabic, behind 
   each item by the kind given. Vajba → Excel downloads the pick-ups with a column per item.
 - **Files** (Vajba and Accounts pages): link a file kept online (OneDrive, Google Drive) or upload one, up to
   15 MB, such as the vajba register, maintenance and Arabaana rounds. A Vajba-only login sees and adds vajba files only.
-- **Feedback** from zaereen: four questions (stars 1 to 5, yes or no, or a few words), each in English and Arabic,
+- **Feedback** from zaereen: six questions (stars 1 to 5, yes or no, or a few words), each in English and Arabic,
   set on the Feedback page. Zaereen scan the QR code (print the poster, download the QR or send the link; a QR
   for one tour marks its answers with the tour) and answer on `/feedback` without signing in. Answers are summed
   up on the page, go to the Sheet's Feedback tab and download for Excel.

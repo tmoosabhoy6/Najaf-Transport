@@ -76,10 +76,15 @@ test('packet kinds typed on the page are made safe', () => {
   assert.equal(out[3].ar, 'عصير');
 });
 
-test('the feedback form always has four questions', () => {
+test('the feedback form always has six questions', () => {
   const f = cleanForm({ questions: [{ id: 'x', text: ' How was the bus? ', type: 'rating' }, { id: 'y', text: '', type: 'bogus' as never }] });
-  assert.equal(f.questions.length, 4);
-  assert.deepEqual(f.questions.map((q) => q.id), ['q1', 'q2', 'q3', 'q4']);
+  assert.equal(f.questions.length, 6);
+  assert.deepEqual(f.questions.map((q) => q.id), ['q1', 'q2', 'q3', 'q4', 'q5', 'q6']);
+  // a form kept with the old four questions gets the snacks and group leader questions
+  const old = cleanForm({ title: 'Our form', questions: DEFAULT_FEEDBACK.questions.slice(0, 4).map((q) => ({ ...q, text: q.text + '!' })) });
+  assert.equal(old.questions[3].text, 'Anything we can do better?!');
+  assert.deepEqual(old.questions.slice(4).map((q) => [q.text, q.type]), [['How were the snacks?', 'rating'], ['Did your group leader guide you during the trip?', 'yesno']]);
+  assert.equal(old.questions[5].ar, 'هل أرشدكم مسؤول مجموعتكم خلال الرحلة؟');
   assert.equal(f.questions[0].text, 'How was the bus?');
   assert.equal(f.questions[0].ar, undefined, 'new words drop the old Arabic');
   assert.equal(f.questions[1].text, DEFAULT_FEEDBACK.questions[1].text);

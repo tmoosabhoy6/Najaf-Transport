@@ -871,6 +871,12 @@ export class Transport extends DurableObject<Env> {
         // a tab added in a later version (Feedback)
         const missing = TABS.filter((x) => mem.sheetIds?.[x.name] === undefined).map((x) => x.name);
         if (missing.length) { await ensureLayout(sheets, mem); force = true; this.log('info', `Sheet tab added: ${missing.join(', ')}`); }
+        // a tab with more columns than when it was laid out (Feedback: six questions)
+        else if (TABS.some((x) => (mem.cols?.[x.name] ?? 0) < x.headers.length)) {
+          const wider = TABS.filter((x) => mem.cols?.[x.name] !== undefined && mem.cols[x.name] < x.headers.length).map((x) => x.name);
+          await ensureLayout(sheets, mem); force = true;
+          if (wider.length) this.log('info', `Sheet columns added: ${wider.join(', ')}`);
+        }
       }
       const b = this.board();
       const { usedSince, neededFor } = this.stockMath(b);

@@ -10,7 +10,7 @@ import { answerText } from '../shared/feedback.ts';
 import { carMessage } from '../shared/messages.ts';
 import { choiceOf, diffMin, flightKey, fromMin, liveTime, pickupTime, specOf } from '../shared/plan.ts';
 import {
-  CHOICE_LABEL, DEFAULT_FLEET, KIND_LABEL, KINDS, type BoardState, type CarBooking, type Choice, type Edits,
+  CHOICE_LABEL, DEFAULT_FLEET, FEEDBACK_QUESTIONS, KIND_LABEL, KINDS, type BoardState, type CarBooking, type Choice, type Edits,
   type FeedbackResponse, type Kind, type StockItem, type VehicleType,
 } from '../shared/types.ts';
 import type { Sheets } from './google.ts';
@@ -75,8 +75,8 @@ export const TABS: Tab[] = [
   },
   {
     name: 'Feedback', color: [0.75, 0.45, 0.1],
-    headers: ['Time', 'Tour', 'Language', 'Question 1', 'Question 2', 'Question 3', 'Question 4'],
-    widths: [130, 70, 80, 160, 160, 160, 360], editable: [],
+    headers: ['Time', 'Tour', 'Language', ...Array.from({ length: FEEDBACK_QUESTIONS }, (_, i) => `Question ${i + 1}`)],
+    widths: [130, 70, 80, 160, 160, 160, 360, 160, 160], editable: [],
   },
   {
     name: 'Daily totals', color: [0.35, 0.35, 0.4],
@@ -105,6 +105,7 @@ export interface SheetMemory {
   snapshot: Record<string, Record<string, Record<string, string>>>; // tab -> row key -> editable col -> value
   hashes: Record<string, string>;
   rows: Record<string, number>;
+  cols?: Record<string, number>;   // columns each tab was laid out with (a tab that gains columns is widened once)
 }
 export const EMPTY_SHEET: SheetMemory = { snapshot: {}, hashes: {}, rows: {} };
 
@@ -116,8 +117,24 @@ export async function ensureLayout(sheets: Sheets, mem: SheetMemory) {
   const requests: unknown[] = [];
   let nextId = 1000;
   const ids: Record<string, number> = {};
+  const grid = new Map<string, number>((meta.sheets ?? []).map((s: any) => [s.properties.title, s.properties.gridProperties?.columnCount ?? 0]));
   for (const [i, tab] of TABS.entries()) {
-    if (existing.has(tab.name)) { ids[tab.name] = existing.get(tab.name)!; continue; }
+    if (existing.has(tab.name)) {
+      const sheetId = existing.get(tab.name)!;
+      ids[tab.name] = sheetId;
+      // a tab that gained columns in a later version (Feedback: questions 5 and 6): add them, with the header's look
+      const have = grid.get(tab.name) ?? 0, n = tab.headers.length;
+      if (have && have < n) {
+        const [r, g, b] = tab.color;
+        requests.push({ appendDimension: { sheetId, dimension: 'COLUMNS', length: n - have } });
+        requests.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: have, endColumnIndex: n },
+          cell: { userEnteredFormat: { textFormat: { bold: true, foregroundColorStyle: { rgbColor: { red: 1, green: 1, blue: 1 } }, fontFamily: 'Arial' },
+            backgroundColorStyle: { rgbColor: { red: r, green: g, blue: b } }, verticalAlignment: 'MIDDLE', wrapStrategy: 'WRAP' } },
+          fields: 'userEnteredFormat.textFormat,userEnteredFormat.backgroundColorStyle,userEnteredFormat.verticalAlignment,userEnteredFormat.wrapStrategy' } });
+        for (let c = have; c < n; c++) requests.push({ updateDimensionProperties: { range: { sheetId, dimension: 'COLUMNS', startIndex: c, endIndex: c + 1 }, properties: { pixelSize: tab.widths[c] ?? 160 }, fields: 'pixelSize' } });
+      }
+      continue;
+    }
     const sheetId = nextId++;
     while ([...existing.values()].includes(sheetId)) nextId++;
     ids[tab.name] = sheetId;
@@ -166,6 +183,7 @@ export async function ensureLayout(sheets: Sheets, mem: SheetMemory) {
   if (blank !== undefined) requests.push({ deleteSheet: { sheetId: blank } });
   if (requests.length) await sheets.batch(requests);
   mem.sheetIds = ids;
+  mem.cols = Object.fromEntries(TABS.map((t) => [t.name, t.headers.length]));
   mem.ready = true;
 }
 
@@ -232,7 +250,7 @@ function rows(tab: Tab, d: Derived): { key: string; cells: Cell[] }[] {
       });
     }
     case 'Feedback': return (d.feedback ?? []).slice(0, 2000).map((r) => ({ key: r.id, cells: [stamp(r.at), r.tour ? tourNo(r.tour) : '', r.lang === 'ar' ? 'Arabic' : 'English',
-      ...['q1', 'q2', 'q3', 'q4'].map((q) => { const a = r.answers.find((x) => x.id === q); return a ? `${answerText(a)}${a.type === 'rating' ? ' / 5' : ''}` : ''; })] }));
+      ...Array.from({ length: FEEDBACK_QUESTIONS }, (_, i) => `q${i + 1}`).map((q) => { const a = r.answers.find((x) => x.id === q); return a ? `${answerText(a)}${a.type === 'rating' ? ' / 5' : ''}` : ''; })] }));
     case 'Sync log': return b.log.slice(0, 150).map((e, i) => ({ key: String(i), cells: [stamp(e.at), e.level, e.text] }));
   }
   return [];

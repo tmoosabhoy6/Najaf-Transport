@@ -309,7 +309,7 @@ export type QuestionType = 'rating' | 'yesno' | 'text';
 export const QUESTION_TYPES: QuestionType[] = ['rating', 'yesno', 'text'];
 export interface FeedbackQuestion { id: string; text: string; ar?: string; type: QuestionType }
 export interface FeedbackForm { title: string; titleAr?: string; open: boolean; questions: FeedbackQuestion[] }
-export const FEEDBACK_QUESTIONS = 4;
+export const FEEDBACK_QUESTIONS = 6;
 export const DEFAULT_FEEDBACK: FeedbackForm = {
   title: 'Your transport in Najaf', titleAr: 'تنقلكم في النجف', open: true,
   questions: [
@@ -317,6 +317,8 @@ export const DEFAULT_FEEDBACK: FeedbackForm = {
     { id: 'q2', text: 'Was the vehicle there on time?', ar: 'هل كانت المركبة في الوقت المحدد؟', type: 'yesno' },
     { id: 'q3', text: 'How was the driver?', ar: 'كيف كان السائق؟', type: 'rating' },
     { id: 'q4', text: 'Anything we can do better?', ar: 'هل من شيء يمكننا تحسينه؟', type: 'text' },
+    { id: 'q5', text: 'How were the snacks?', ar: 'كيف كانت الوجبات الخفيفة؟', type: 'rating' },
+    { id: 'q6', text: 'Did your group leader guide you during the trip?', ar: 'هل أرشدكم مسؤول مجموعتكم خلال الرحلة؟', type: 'yesno' },
   ],
 };
 /** One zair's answers, with each question as it was asked then (the questions may change later). */
