@@ -1263,8 +1263,8 @@ export class Transport extends DurableObject<Env> {
         } else {
           const u = users[k];
           const password = typeof body.password === 'string' ? body.password : '';
-          if (!u && password.length < 6) return json({ error: 'Give the new user a password of 6 characters or more' }, 400);
-          if (password && password.length < 6) return json({ error: 'Passwords are 6 characters or more' }, 400);
+          if (!u && password.length < 3) return json({ error: 'Give the new user a password of 3 characters or more' }, 400);
+          if (password && password.length < 3) return json({ error: 'Passwords are 3 characters or more' }, 400);
           const role: Role = ROLES.includes(body.role) ? body.role
             : body.admin !== undefined ? (body.admin ? 'admin' : 'desk') : u ? roleOf(u) : 'desk';
           if (k === me.user.toLowerCase() && role !== 'admin' && u && roleOf(u) === 'admin') return json({ error: 'You cannot take away your own admin' }, 400);

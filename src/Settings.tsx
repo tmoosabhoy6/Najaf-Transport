@@ -416,7 +416,7 @@ function Users({ me, say }: { me: Me; say: Say }) {
               </select>
             </label>
             <p className="muted small full">{t.roleHelp}</p>
-            <div className="row-actions full"><button className="btn primary" type="submit" disabled={busy || !form.id || form.password.length < 6}><Icon name="plus" size={16} />{t.addUser}</button></div>
+            <div className="row-actions full"><button className="btn primary" type="submit" disabled={busy || !form.id || form.password.length < 3}><Icon name="plus" size={16} />{t.addUser}</button></div>
           </form>
           {data.nkerp.length > 0 && (
             <>
