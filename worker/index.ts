@@ -82,6 +82,9 @@ const tourInfo = (r: TourRecord | undefined, l: Leg, people = true): TourInfo =>
     ...(people ? { people: r.people, peopleAt: r.peopleAt } : {}), detailAt: r.detailAt }
   : { tourId: l.tourId, ref: l.ref, short: l.short, office: l.office, group: l.group, leader: l.leader, pax: l.pax };
 
+/** Stored values the board's plan is worked out from: writing any of them plans the board again. */
+const PLAN_INPUTS = new Set(['lists', 'njf', 'tours', 'edits', 'settings', 'stock']);
+
 const daySettings = (s: Settings): DayRecord['settings'] => ({
   fleet: s.fleet, waveMinutes: s.waveMinutes, vajbaKinds: s.vajbaKinds, staffPerVehicle: s.staffPerVehicle,
   infantsTakeSeat: s.infantsTakeSeat, pickupLead: s.pickupLead, arrivalMeet: s.arrivalMeet, routes: s.routes,
@@ -97,6 +100,9 @@ export class Transport extends DurableObject<Env> {
   private running: Promise<unknown> | null = null;
   private sheetLock: Promise<unknown> = Promise.resolve();
   private fails = new Map<string, { n: number; until: number }>();
+  /** Bumped by every write to a PLAN_INPUTS value; the board's plan is kept until it or the day changes. */
+  private planRev = 0;
+  private planned: { key: string; legs: Leg[]; info: Record<string, TourInfo>; derived: ReturnType<typeof plan> } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -119,6 +125,7 @@ export class Transport extends DurableObject<Env> {
 
   private put(key: string, value: unknown) {
     this.cache.set(key, value);
+    if (PLAN_INPUTS.has(key)) this.planRev++;
     const s = JSON.stringify(value);
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM kv WHERE key = ?', key);
@@ -363,12 +370,17 @@ export class Transport extends DurableObject<Env> {
     const s = this.settings();
     const t = today();
     const from = addDays(t, -1), to = addDays(t, s.daysAhead);
-    const legs = this.liveLegs(from, to);
-    const tours = this.tours();
     const edits = this.edits();
-    const derived = plan({ legs, tours, edits, settings: s });
-    const info: Record<string, TourInfo> = {};
-    for (const l of legs) info[String(l.tourId)] ??= tourInfo(tours[String(l.tourId)], l);
+    // planning is the costly part and every open board asks every 15 seconds: plan again only after its inputs change
+    const key = `${t}|${this.planRev}`;
+    if (this.planned?.key !== key) {
+      const legs = this.liveLegs(from, to);
+      const tours = this.tours();
+      const info: Record<string, TourInfo> = {};
+      for (const l of legs) info[String(l.tourId)] ??= tourInfo(tours[String(l.tourId)], l);
+      this.planned = { key, legs, info, derived: plan({ legs, tours, edits, settings: s }) };
+    }
+    const { legs, info, derived } = this.planned;
     const ledger = this.get<Record<string, number>>('vajbaLedger', {});
     const sheet = Boolean(this.env.GOOGLE_SERVICE_ACCOUNT_JSON && this.env.SHEET_ID);
     return {
